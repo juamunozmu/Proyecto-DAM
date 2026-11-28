@@ -2,6 +2,7 @@ package com.unal.nachoquest.ui.screens.map
 
 import com.unal.nachoquest.domain.model.PointOfInterest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapUiStateTest {
@@ -66,5 +67,46 @@ class MapUiStateTest {
     fun `las distancias se muestran en metros o kilómetros`() {
         assertEquals("250 m", formatearDistancia(250.7))
         assertEquals("1,5 km", formatearDistancia(1500.0))
+    }
+
+    @Test
+    fun `el rumbo se mide desde el norte en el sentido del reloj`() {
+        val (lat, lon) = 4.635 to -74.083
+        assertEquals(0.0, rumboGrados(lat, lon, lat + 0.001, lon), 0.01)
+        assertEquals(90.0, rumboGrados(lat, lon, lat, lon + 0.001), 0.01)
+        assertEquals(180.0, rumboGrados(lat, lon, lat - 0.001, lon), 0.01)
+        assertEquals(270.0, rumboGrados(lat, lon, lat, lon - 0.001), 0.01)
+        // Noreste: casi 45° (en el ecuador un grado de longitud mide casi lo mismo que uno de latitud)
+        assertEquals(45.0, rumboGrados(lat, lon, lat + 0.001, lon + 0.001), 0.5)
+    }
+
+    @Test
+    fun `un reto pendiente queda al alcance a menos de 75 metros`() {
+        val estado = MapUiState(puntosDeInteres = listOf(biblioteca), itemsUsuario = setOf("carnet_antiguo"))
+        assertEquals(setOf("edif_102"), estado.copy(ubicacionUsuario = cerca).retosAlAlcance(emptySet()))
+        assertEquals(emptySet<String>(), estado.copy(ubicacionUsuario = lejos).retosAlAlcance(emptySet()))
+        assertEquals(emptySet<String>(), estado.retosAlAlcance(emptySet()))
+    }
+
+    @Test
+    fun `los retos bloqueados o superados no avisan aunque el jugador esté al lado`() {
+        val alLado = MapUiState(puntosDeInteres = listOf(biblioteca), ubicacionUsuario = biblioteca.latitud to biblioteca.longitud)
+        assertTrue(alLado.retosAlAlcance(emptySet()).isEmpty())
+        val superado = alLado.copy(itemsUsuario = setOf("carnet_antiguo"), retosCompletados = setOf("reto_biblio"))
+        assertTrue(superado.retosAlAlcance(emptySet()).isEmpty())
+    }
+
+    @Test
+    fun `quien ya estaba al alcance lo sigue estando hasta alejarse 95 metros`() {
+        // ~0,00077° de latitud son unos 85 m: fuera de los 75 m pero dentro de los 95 m
+        val borde = (biblioteca.latitud + 0.00077) to biblioteca.longitud
+        val estado = MapUiState(
+            puntosDeInteres = listOf(biblioteca),
+            itemsUsuario = setOf("carnet_antiguo"),
+            ubicacionUsuario = borde
+        )
+        assertEquals(emptySet<String>(), estado.retosAlAlcance(emptySet()))
+        assertEquals(setOf("edif_102"), estado.retosAlAlcance(setOf("edif_102")))
+        assertEquals(emptySet<String>(), estado.copy(ubicacionUsuario = lejos).retosAlAlcance(setOf("edif_102")))
     }
 }

@@ -103,10 +103,15 @@ import com.unal.nachoquest.domain.model.RetosLugares
 import com.unal.nachoquest.ui.components.BotonJuego
 import com.unal.nachoquest.ui.components.Efecto
 import com.unal.nachoquest.ui.components.Etiqueta
+import com.unal.nachoquest.ui.components.FlechaBrujula
 import com.unal.nachoquest.ui.components.Nacho
+import com.unal.nachoquest.ui.components.PatronVibracion
 import com.unal.nachoquest.ui.components.Sonidos
+import com.unal.nachoquest.ui.components.Vibracion
+import com.unal.nachoquest.ui.components.giroHaciaRumbo
 import com.unal.nachoquest.ui.components.oscurecer
 import com.unal.nachoquest.ui.components.pulso
+import com.unal.nachoquest.ui.components.rememberOrientacionTelefono
 import com.unal.nachoquest.ui.components.tarjetaJuego
 import com.unal.nachoquest.ui.theme.CantoCrema
 import com.unal.nachoquest.ui.theme.NachoGreen
@@ -282,15 +287,27 @@ fun MapScreen(
         when (aviso.tipo) {
             TipoAviso.LOGRO -> Sonidos.reproducir(Efecto.LOGRO)
             TipoAviso.DESCUBRIMIENTO -> Sonidos.reproducir(Efecto.ACIERTO)
+            TipoAviso.RETO_CERCA -> {
+                Sonidos.reproducir(Efecto.LOGRO)
+                Vibracion.vibrar(PatronVibracion.RETO_CERCA)
+            }
             TipoAviso.INFORMACION -> Unit
         }
     }
     LaunchedEffect(avisoVisible) {
-        if (avisoVisible != null) {
-            delay(3500)
-            avisoVisible = null
-        }
+        val aviso = avisoVisible ?: return@LaunchedEffect
+        // El de reto cerca se puede tocar, así que dura más
+        delay(if (aviso.tipo == TipoAviso.RETO_CERCA) 7000 else 3500)
+        avisoVisible = null
     }
+
+    // Al llegar al destino de una ruta
+    LaunchedEffect(state.llegadaA) {
+        if (state.llegadaA != null) Vibracion.vibrar(PatronVibracion.LLEGADA)
+    }
+
+    // Posición real del GPS para la brújula (en el modo de pruebas no tiene sentido)
+    val ubicacionReal = state.ubicacionUsuario.takeUnless { state.modoSimulacionGps }
 
     // Al trazar una ruta nueva, encuadrarla completa
     LaunchedEffect(state.ruta?.puntos) {
@@ -423,18 +440,31 @@ fun MapScreen(
 
             val sinPanelesAbiertos = state.resultadosBusqueda.isEmpty() && state.puntoSeleccionado == null && state.llegadaA == null
             AnimatedVisibility(visible = sinPanelesAbiertos && (state.ruta != null || state.calculandoRuta)) {
-                BannerNavegacion(state.ruta, state.calculandoRuta, onCancelar = viewModel::cancelarRuta)
+                BannerNavegacion(state.ruta, state.calculandoRuta, ubicacionReal, onCancelar = viewModel::cancelarRuta)
             }
             AnimatedVisibility(
                 visible = avisoVisible != null,
                 enter = slideInVertically { -it } + fadeIn(),
                 exit = slideOutVertically { -it } + fadeOut()
             ) {
-                ultimoAviso?.let { TarjetaAviso(it) }
+                ultimoAviso?.let { aviso ->
+                    TarjetaAviso(
+                        aviso = aviso,
+                        onClick = aviso.punto?.let { punto ->
+                            {
+                                avisoVisible = null
+                                viewModel.seleccionarPunto(punto)
+                                mapViewReference?.let { enfocar(it, punto) }
+                            }
+                        }
+                    )
+                }
             }
             AnimatedVisibility(visible = sinPanelesAbiertos && state.ruta == null && !state.calculandoRuta) {
                 BannerObjetivo(
                     capitulo = state.capituloObjetivo,
+                    destino = state.puntoObjetivo,
+                    ubicacion = ubicacionReal,
                     onIr = {
                         state.puntoObjetivo?.let { punto ->
                             viewModel.seleccionarPunto(punto)
@@ -808,7 +838,12 @@ private fun textoEdificio(punto: PointOfInterest): String =
     else punto.categoria.etiqueta
 
 @Composable
-private fun BannerNavegacion(ruta: Ruta?, calculando: Boolean, onCancelar: () -> Unit) {
+private fun BannerNavegacion(
+    ruta: Ruta?,
+    calculando: Boolean,
+    ubicacion: Pair<Double, Double>?,
+    onCancelar: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -824,7 +859,12 @@ private fun BannerNavegacion(ruta: Ruta?, calculando: Boolean, onCancelar: () ->
             Spacer(modifier = Modifier.width(12.dp))
             Text("Buscando el mejor camino...", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         } else {
-            Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+            val giro = ubicacion?.let { giroHacia(it, ruta.destino) }
+            if (giro != null) {
+                FlechaBrujula(grados = giro, tamano = 30.dp, color = NachoYellow)
+            } else {
+                Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -834,6 +874,9 @@ private fun BannerNavegacion(ruta: Ruta?, calculando: Boolean, onCancelar: () ->
                     fontSize = 17.sp
                 )
                 Text("Hacia ${ruta.destino.nombre}", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1)
+                if (giro != null) {
+                    Text("La flecha señala el destino en línea recta", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+                }
                 if (ruta.aproximada) {
                     Text("Sin conexión: se muestra la dirección en línea recta", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
@@ -846,7 +889,12 @@ private fun BannerNavegacion(ruta: Ruta?, calculando: Boolean, onCancelar: () ->
 }
 
 @Composable
-private fun BannerObjetivo(capitulo: Capitulo?, onIr: () -> Unit) {
+private fun BannerObjetivo(
+    capitulo: Capitulo?,
+    destino: PointOfInterest?,
+    ubicacion: Pair<Double, Double>?,
+    onIr: () -> Unit
+) {
     if (capitulo == null) return
     Row(
         modifier = Modifier
@@ -872,6 +920,22 @@ private fun BannerObjetivo(capitulo: Capitulo?, onIr: () -> Unit) {
                 fontSize = 14.sp
             )
         }
+        // Brújula hacia el capítulo, si se sabe dónde está el jugador y el teléfono tiene brújula
+        if (destino != null && ubicacion != null) {
+            val giro = giroHacia(ubicacion, destino)
+            if (giro != null) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FlechaBrujula(grados = giro, tamano = 24.dp, color = NachoYellow)
+                    Text(
+                        formatearDistancia(distanciaMetros(ubicacion.first, ubicacion.second, destino.latitud, destino.longitud)),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.width(8.dp))
         Box(
             modifier = Modifier
@@ -885,11 +949,22 @@ private fun BannerObjetivo(capitulo: Capitulo?, onIr: () -> Unit) {
     }
 }
 
+/**
+ * Giro de la flecha de brújula para señalar [destino] desde [ubicacion], o null si el teléfono no
+ * tiene brújula (entonces no se muestra la flecha).
+ */
 @Composable
-private fun TarjetaAviso(aviso: AvisoMapa) {
+private fun giroHacia(ubicacion: Pair<Double, Double>, destino: PointOfInterest): Float? {
+    val orientacion = rememberOrientacionTelefono() ?: return null
+    val (lat, lon) = ubicacion
+    return giroHaciaRumbo(rumboGrados(lat, lon, destino.latitud, destino.longitud), orientacion, lat, lon)
+}
+
+@Composable
+private fun TarjetaAviso(aviso: AvisoMapa, onClick: (() -> Unit)? = null) {
     val esLogro = aviso.tipo == TipoAviso.LOGRO
     Text(
-        text = aviso.texto,
+        text = if (onClick != null) "${aviso.texto} ➜" else aviso.texto,
         color = if (esLogro) NachoGreenDark else Color.White,
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
@@ -903,6 +978,7 @@ private fun TarjetaAviso(aviso: AvisoMapa) {
                 radio = 14.dp,
                 canto = 3.dp
             )
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     )
 }

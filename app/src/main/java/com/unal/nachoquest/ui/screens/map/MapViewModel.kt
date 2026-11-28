@@ -31,6 +31,9 @@ import java.util.Locale
 import javax.inject.Inject
 
 private const val RADIO_RETO_METROS = 75.0
+// Quien ya quedó al alcance de un reto sigue estándolo hasta alejarse a más de esto, para que el
+// GPS que tiembla en el borde de los 75 m no repita el aviso
+private const val RADIO_SALIDA_METROS = 95.0
 private const val RADIO_LLEGADA_METROS = 25.0
 private const val DESVIO_PARA_RECALCULAR_METROS = 45.0
 private const val MS_ENTRE_RECALCULOS = 20_000L
@@ -45,10 +48,17 @@ enum class EstadoEdificioReto {
     SIN_RETO            // Edificio informativo del campus
 }
 
-enum class TipoAviso { INFORMACION, DESCUBRIMIENTO, LOGRO }
+enum class TipoAviso { INFORMACION, DESCUBRIMIENTO, LOGRO, RETO_CERCA }
 
-/** Mensaje breve que el mapa muestra unos segundos (lugar descubierto, logro, falta de GPS). */
-data class AvisoMapa(val texto: String, val tipo: TipoAviso = TipoAviso.INFORMACION)
+/**
+ * Mensaje breve que el mapa muestra unos segundos (lugar descubierto, logro, falta de GPS, reto
+ * cerca). Si trae [punto], al tocarlo se abre la ficha de ese lugar.
+ */
+data class AvisoMapa(
+    val texto: String,
+    val tipo: TipoAviso = TipoAviso.INFORMACION,
+    val punto: PointOfInterest? = null
+)
 
 /** Ruta a pie hacia un lugar del campus. */
 data class Ruta(
@@ -116,6 +126,23 @@ data class MapUiState(
         }
     }
 
+    /**
+     * Lugares con un reto pendiente (ni bloqueado ni superado) que el GPS pone al alcance del
+     * jugador: a menos de 75 m, o a menos de [RADIO_SALIDA_METROS] si ya estaban en [yaAlAlcance].
+     * No usa el modo de pruebas, que pone todos los lugares a 0 m.
+     */
+    fun retosAlAlcance(yaAlAlcance: Set<String>): Set<String> {
+        val (lat, lon) = ubicacionUsuario ?: return emptySet()
+        return puntosDeInteres.filter { punto ->
+            val estado = obtenerEstadoReto(punto)
+            if (estado != EstadoEdificioReto.LISTO_PARA_JUGAR && estado != EstadoEdificioReto.FUERA_DE_RANGO) {
+                return@filter false
+            }
+            val radio = if (punto.id in yaAlAlcance) RADIO_SALIDA_METROS else RADIO_RETO_METROS
+            distanciaMetros(lat, lon, punto.latitud, punto.longitud) <= radio
+        }.mapTo(mutableSetOf()) { it.id }
+    }
+
     fun obtenerItemRequeridoInfo(punto: PointOfInterest): ItemInventario? {
         val reqId = punto.itemRequeridoId ?: return null
         return CatalogoItems.obtenerPorId(reqId)
@@ -138,6 +165,8 @@ class MapViewModel @Inject constructor(
     }
     private var trabajoRuta: Job? = null
     private var ultimoCalculoRuta = 0L
+    // Retos que ya se avisaron porque el jugador está junto a ellos
+    private var retosCerca: Set<String> = emptySet()
 
     init {
         viewModelScope.launch {
@@ -156,6 +185,27 @@ class MapViewModel @Inject constructor(
         if (_mapState.value.modoSimulacionGps) return
         _mapState.update { it.copy(ubicacionUsuario = lat to lon) }
         seguirRuta(lat, lon)
+        avisarRetoCerca()
+    }
+
+    /** Avisa (con vibración, desde la pantalla) cuando el jugador queda junto a un reto pendiente. */
+    private fun avisarRetoCerca() {
+        val estado = _mapState.value
+        val alAlcance = estado.retosAlAlcance(retosCerca)
+        val nuevos = alAlcance - retosCerca
+        retosCerca = alAlcance
+        if (nuevos.isEmpty()) return
+
+        // Si hay varios a la vez, primero el capítulo de la historia y luego el más cercano
+        val punto = estado.puntosDeInteres
+            .filter { it.id in nuevos }
+            .minWithOrNull(
+                compareBy<PointOfInterest> { it.capituloHistoria == null }
+                    .thenBy { estado.calcularDistanciaMetros(it) ?: Double.MAX_VALUE }
+            ) ?: return
+        val texto = punto.capituloHistoria?.let { "🎯 Estás en ${punto.nombre}: ¡el capítulo $it te espera!" }
+            ?: "❓ Estás en ${punto.nombre}: tiene un reto para ti"
+        _mapState.update { it.copy(aviso = AvisoMapa(texto, TipoAviso.RETO_CERCA, punto)) }
     }
 
     fun toggleModoSimulacion() {
@@ -372,6 +422,19 @@ fun distanciaMetros(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Dou
         Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
         Math.sin(dLon / 2) * Math.sin(dLon / 2)
     return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+/**
+ * Rumbo inicial desde el punto 1 hacia el punto 2, en grados desde el norte geográfico (0 = norte,
+ * 90 = este), entre 0 y 360.
+ */
+fun rumboGrados(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val f1 = Math.toRadians(lat1)
+    val f2 = Math.toRadians(lat2)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val y = Math.sin(dLon) * Math.cos(f2)
+    val x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dLon)
+    return (Math.toDegrees(Math.atan2(y, x)) + 360) % 360
 }
 
 private val LOCALE_ES: Locale = Locale.forLanguageTag("es-CO")
