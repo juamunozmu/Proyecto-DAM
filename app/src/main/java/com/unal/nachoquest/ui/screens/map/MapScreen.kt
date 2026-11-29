@@ -104,7 +104,11 @@ import com.unal.nachoquest.domain.model.CategoriaLugar
 import com.unal.nachoquest.domain.model.Expresion
 import com.unal.nachoquest.domain.model.Historia
 import com.unal.nachoquest.domain.model.ItemInventario
+import com.unal.nachoquest.domain.model.Paso
 import com.unal.nachoquest.domain.model.PointOfInterest
+import com.unal.nachoquest.domain.model.Porteria
+import com.unal.nachoquest.domain.model.Porterias
+import com.unal.nachoquest.domain.model.SeccionInfo
 import com.unal.nachoquest.domain.model.RetosLugares
 import com.unal.nachoquest.ui.components.BotonJuego
 import com.unal.nachoquest.ui.components.Efecto
@@ -594,8 +598,8 @@ private fun actualizarMarcadores(
         val estado = state.obtenerEstadoReto(punto)
         val categoria = punto.categoria
         val icono = when {
-            seleccionado -> pin("sel_${categoria.name}") {
-                crearPin(context, android.graphics.Color.rgb(211, 47, 47), categoria.emoji, grande = true)
+            seleccionado -> pin("sel_${categoria.name}_${emojiDe(punto)}") {
+                crearPin(context, android.graphics.Color.rgb(211, 47, 47), emojiDe(punto), grande = true)
             }
             esObjetivo -> pin("objetivo") { crearPin(context, android.graphics.Color.rgb(212, 160, 23), "⭐", grande = true) }
             estado == EstadoEdificioReto.YA_COMPLETADO -> pin("completado") {
@@ -608,7 +612,10 @@ private fun actualizarMarcadores(
             punto.tieneRetoDisponible && punto.capituloHistoria == null -> pin("reto_lugar") {
                 crearPin(context, android.graphics.Color.rgb(123, 31, 162), "❓", grande = false)
             }
-            else -> pin(categoria.name) { crearPin(context, categoria.colorArgb, categoria.emoji, grande = false) }
+            else -> {
+                val emoji = emojiDe(punto)
+                pin("${categoria.name}_$emoji") { crearPin(context, categoria.colorArgb, emoji, grande = false) }
+            }
         }
 
         val marker = Marker(mapView).apply {
@@ -943,7 +950,7 @@ private fun FichaLugar(
                     .background(Color(categoria.colorArgb).copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(categoria.emoji, fontSize = 22.sp)
+                Text(emojiDe(punto), fontSize = 22.sp)
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -986,6 +993,11 @@ private fun FichaLugar(
         if (Bicirrun.esEstacion(punto.id)) {
             Spacer(modifier = Modifier.height(10.dp))
             InfoBicirrun()
+        }
+
+        Porterias.dePunto(punto.id)?.let { porteria ->
+            Spacer(modifier = Modifier.height(10.dp))
+            InfoPorteria(porteria)
         }
 
         // Estado del capítulo de la historia (o del reto de lugar) en este lugar
@@ -1075,6 +1087,79 @@ private fun FichaLugar(
     }
 }
 
+/** Ícono de un lugar: el de su categoría, salvo en las porterías (🚶 peatonal o 🚗 vehicular). */
+private fun emojiDe(punto: PointOfInterest): String =
+    Porterias.dePunto(punto.id)?.emoji ?: punto.categoria.emoji
+
+/** Etiqueta de color, como «🚶 Peatonal» o «🎫 Vehículos sin registrar». */
+@Composable
+private fun Distintivo(texto: String, color: Color) {
+    Text(
+        texto,
+        color = color,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    )
+}
+
+/** Bloques de información con título (horario, requisitos, reglas...). */
+@Composable
+private fun ListaSecciones(secciones: List<SeccionInfo>, fuente: String, color: Color) {
+    // Con desplazamiento propio, para que la ficha no tape todo el mapa en pantallas pequeñas
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 230.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(color.copy(alpha = 0.08f))
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        secciones.forEach { seccion ->
+            Column {
+                Text("${seccion.emoji} ${seccion.titulo}", color = color, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                seccion.lineas.forEach { linea ->
+                    Text("• $linea", color = Tinta, fontSize = 13.sp, lineHeight = 17.sp)
+                }
+            }
+        }
+        Text(fuente, color = Color.Gray, fontSize = 11.sp, lineHeight = 14.sp)
+    }
+}
+
+/** Qué pueden hacer peatones, bicicletas y vehículos en una portería, y las reglas de ingreso. */
+@Composable
+private fun InfoPorteria(porteria: Porteria) {
+    val colorMovilidad = Color(CategoriaLugar.MOVILIDAD.colorArgb)
+    val apagado = Color(0xFF757575)
+    val ambar = Color(0xFF8D6E00)
+    if (porteria.porConfirmar) {
+        Distintivo("⚠️ Datos por confirmar en el campus", ambar)
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when (porteria.peatonal) {
+            true -> Distintivo("🚶 Peatones: entrada y salida", NachoGreenDark)
+            false -> Distintivo("🚶 No pasan peatones", apagado)
+            null -> Distintivo("🚶 Paso peatonal por confirmar", ambar)
+        }
+        Distintivo("🚲 ${porteria.bicicletas.texto("bicicletas")}", if (porteria.bicicletas.permite) colorMovilidad else apagado)
+        Distintivo("🚗 ${porteria.vehiculos.texto("vehículos")}", if (porteria.vehiculos.permite) Azul else apagado)
+        if (porteria.sinRegistro) Distintivo("🎫 Admite vehículos sin registrar", ambar)
+    }
+    porteria.nota?.let {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.DarkGray)
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    ListaSecciones(Porterias.reglas, Porterias.FUENTE, colorMovilidad)
+}
+
 /** Horario, requisitos y contacto de Bicirrun, en la ficha de cada estación. */
 @Composable
 private fun InfoBicirrun() {
@@ -1095,32 +1180,7 @@ private fun InfoBicirrun() {
             .padding(horizontal = 10.dp, vertical = 5.dp)
     )
     Spacer(modifier = Modifier.height(8.dp))
-    // Con desplazamiento propio, para que la ficha no tape todo el mapa en pantallas pequeñas
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 230.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colorMovilidad.copy(alpha = 0.08f))
-            .verticalScroll(rememberScrollState())
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Bicirrun.secciones.forEach { seccion ->
-            Column {
-                Text(
-                    "${seccion.emoji} ${seccion.titulo}",
-                    color = colorMovilidad,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 14.sp
-                )
-                seccion.lineas.forEach { linea ->
-                    Text("• $linea", color = Tinta, fontSize = 13.sp, lineHeight = 17.sp)
-                }
-            }
-        }
-        Text(Bicirrun.FUENTE, color = Color.Gray, fontSize = 11.sp, lineHeight = 14.sp)
-    }
+    ListaSecciones(Bicirrun.secciones, Bicirrun.FUENTE, colorMovilidad)
     Text(
         "🌐 Registrarse en Bicirrun",
         color = colorMovilidad,

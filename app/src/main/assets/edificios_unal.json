@@ -1416,9 +1416,12 @@
             "longitud": -74.0839562,
             "tieneRetoDisponible": false,
             "alias": [
-                "235"
+                "235",
+                "portería",
+                "entrada calle 26",
+                "salida calle 26"
             ],
-            "categoria": "SERVICIOS"
+            "categoria": "MOVILIDAD"
         },
         {
             "id": "poi_plaza_che",
@@ -1756,6 +1759,163 @@
                 "préstamo de bicicletas",
                 "uriel gutiérrez",
                 "portería 700"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "porteria_calle45",
+            "nombre": "Portería Calle 45",
+            "edificio": "",
+            "descripcion": "",
+            "latitud": 4.6349028,
+            "longitud": -74.0802424,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "portería",
+                "porterías",
+                "acceso",
+                "603",
+                "carrera 30",
+                "entrada calle 45",
+                "salida calle 45"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "porteria_calle53",
+            "nombre": "Portería Calle 53",
+            "edificio": "",
+            "descripcion": "",
+            "latitud": 4.6434987,
+            "longitud": -74.0832768,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicicletas",
+                "portería",
+                "porterías",
+                "acceso",
+                "901",
+                "entrada calle 53",
+                "salida calle 53",
+                "visitantes",
+                "parqueadero visitantes"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "porteria_capilla_ingreso",
+            "nombre": "Portería de la Capilla · Ingreso vehicular",
+            "edificio": "",
+            "descripcion": "",
+            "latitud": 4.6326835,
+            "longitud": -74.0824172,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicicletas",
+                "portería",
+                "porterías",
+                "acceso",
+                "252",
+                "capilla",
+                "calle 26",
+                "entrada vehicular",
+                "ingreso vehicular"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "porteria_capilla_salida",
+            "nombre": "Portería de la Capilla · Salida vehicular",
+            "edificio": "",
+            "descripcion": "",
+            "latitud": 4.6334692,
+            "longitud": -74.0806982,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicicletas",
+                "portería",
+                "porterías",
+                "acceso",
+                "capilla",
+                "carrera 30",
+                "salida vehicular"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "porteria_carrera45",
+            "nombre": "Portería Carrera 45",
+            "edificio": "",
+            "descripcion": "",
+            "latitud": 4.6392804,
+            "longitud": -74.0887775,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicicletas",
+                "portería",
+                "porterías",
+                "acceso",
+                "700",
+                "uriel gutiérrez",
+                "entrada carrera 45",
+                "salida carrera 45"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "porteria_carrera40",
+            "nombre": "Portería Carrera 40 (ICA)",
+            "edificio": "",
+            "descripcion": "",
+            "latitud": 4.6344145,
+            "longitud": -74.0883784,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicicletas",
+                "portería",
+                "porterías",
+                "acceso",
+                "transversal 38",
+                "ica",
+                "entrada carrera 40",
+                "salida carrera 40"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "porteria_banco_popular",
+            "nombre": "Portería del antiguo Banco Popular",
+            "edificio": "",
+            "descripcion": "",
+            "latitud": 4.6329699,
+            "longitud": -74.0849715,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "portería",
+                "porterías",
+                "acceso",
+                "bicicletas",
+                "cav",
+                "banco popular",
+                "calle 26"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "porteria_hemeroteca",
+            "nombre": "Portería de la Hemeroteca",
+            "edificio": "",
+            "descripcion": "",
+            "latitud": 4.6377245,
+            "longitud": -74.0917092,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "portería",
+                "porterías",
+                "acceso",
+                "bicicletas",
+                "hemeroteca",
+                "571"
             ],
             "categoria": "MOVILIDAD"
         }
