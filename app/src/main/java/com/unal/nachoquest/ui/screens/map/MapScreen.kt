@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
@@ -76,6 +77,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -159,27 +161,39 @@ private class CapaUbicacion(
     }
 }
 
-private const val RADIO_BRUMA_METROS = 105f
-
 /**
  * La bruma del Olvido sobre el mapa: cubre los edificios cuyos capítulos siguen sin completarse
- * y se despeja a medida que el jugador recupera los fragmentos.
+ * y se despeja a medida que el jugador recupera los fragmentos. Cada nube deriva alrededor de su
+ * edificio y cambia de tamaño ([MovimientoBruma]), para no tapar siempre los mismos edificios.
  */
 private class CapaBruma : Overlay() {
     var centros: List<GeoPoint> = emptyList()
+    // Instante que se dibuja; lo avanza la animación de MapScreen
+    var tiempoMs: Long = 0L
     private val pincel = Paint(Paint.ANTI_ALIAS_FLAG)
     private val punto = Point()
-    private val colores = intArrayOf(0xE06E7076.toInt(), 0xA66E7076.toInt(), 0x006E7076)
-    private val paradas = floatArrayOf(0f, 0.55f, 1f)
+    private val posicion = GeoPoint(0.0, 0.0)
+    private val matriz = Matrix()
+    // Un solo degradado de radio 1 en el origen: se mueve y escala con la matriz en cada nube,
+    // en vez de crear uno nuevo en cada cuadro de la animación
+    private val degradado = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xC86E7076.toInt(), 0x946E7076.toInt(), 0x006E7076),
+        floatArrayOf(0f, 0.55f, 1f),
+        Shader.TileMode.CLAMP
+    ).also { pincel.shader = it }
 
     override fun draw(canvas: Canvas, projection: Projection) {
-        centros.forEach { centro ->
-            projection.toPixels(centro, punto)
-            val radio = projection.metersToPixels(RADIO_BRUMA_METROS, centro.latitude, projection.zoomLevel)
-            if (radio <= 0f) return@forEach
-            pincel.shader = RadialGradient(
-                punto.x.toFloat(), punto.y.toFloat(), radio, colores, paradas, Shader.TileMode.CLAMP
-            )
+        centros.forEachIndexed { i, centro ->
+            val nube = MovimientoBruma.estado(i, tiempoMs)
+            val (dLat, dLon) = MovimientoBruma.desplazarGrados(centro.latitude, nube.norteMetros, nube.esteMetros)
+            posicion.setCoords(centro.latitude + dLat, centro.longitude + dLon)
+            projection.toPixels(posicion, punto)
+            val radio = projection.metersToPixels(nube.radioMetros.toFloat(), posicion.latitude, projection.zoomLevel)
+            if (radio <= 0f) return@forEachIndexed
+            matriz.setScale(radio, radio)
+            matriz.postTranslate(punto.x.toFloat(), punto.y.toFloat())
+            degradado.setLocalMatrix(matriz)
             canvas.drawCircle(punto.x.toFloat(), punto.y.toFloat(), radio, pincel)
         }
     }
@@ -318,6 +332,22 @@ fun MapScreen(
 
     // Posición real del GPS para la brújula (en el modo de pruebas no tiene sentido)
     val ubicacionReal = state.ubicacionUsuario.takeUnless { state.modoSimulacionGps }
+
+    // La bruma se mueve: se redibuja el mapa unas 20 veces por segundo mientras haya nubes. Usa el
+    // reloj de cuadros de Compose, que se detiene con la app en segundo plano
+    LaunchedEffect(mapViewReference) {
+        val mapa = mapViewReference ?: return@LaunchedEffect
+        var ultimo = 0L
+        while (true) {
+            withFrameMillis { ahora ->
+                if (cache.bruma.centros.isNotEmpty() && ahora - ultimo >= 50) {
+                    ultimo = ahora
+                    cache.bruma.tiempoMs = System.currentTimeMillis()
+                    mapa.invalidate()
+                }
+            }
+        }
+    }
 
     // Al trazar una ruta nueva, encuadrarla completa
     LaunchedEffect(state.ruta?.puntos) {
