@@ -1668,6 +1668,96 @@
                 "Carlos Lleras Restrepo"
             ],
             "categoria": "BIBLIOTECA"
+        },
+        {
+            "id": "bicirrun_calle26",
+            "nombre": "Estación Bicirrun · Entrada Calle 26",
+            "edificio": "",
+            "descripcion": "Punto de préstamo gratuito de bicicletas para moverse dentro del campus.",
+            "latitud": 4.6329518,
+            "longitud": -74.0836841,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicirrun",
+                "biciRUN",
+                "bicicletas",
+                "préstamo de bicicletas",
+                "portería calle 26",
+                "entrada calle 26"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "bicirrun_calle45",
+            "nombre": "Estación Bicirrun · Entrada Calle 45",
+            "edificio": "",
+            "descripcion": "Punto de préstamo gratuito de bicicletas para moverse dentro del campus.",
+            "latitud": 4.6351551,
+            "longitud": -74.0804217,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicirrun",
+                "biciRUN",
+                "bicicletas",
+                "préstamo de bicicletas",
+                "portería calle 45",
+                "entrada calle 45"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "bicirrun_calle53",
+            "nombre": "Estación Bicirrun · Entrada Calle 53",
+            "edificio": "",
+            "descripcion": "Punto de préstamo gratuito de bicicletas para moverse dentro del campus.",
+            "latitud": 4.6429188,
+            "longitud": -74.0837819,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicirrun",
+                "biciRUN",
+                "bicicletas",
+                "préstamo de bicicletas",
+                "portería calle 53",
+                "entrada calle 53"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "bicirrun_cyt",
+            "nombre": "Estación Bicirrun · Ciencia y Tecnología",
+            "edificio": "",
+            "descripcion": "Punto de préstamo gratuito de bicicletas para moverse dentro del campus.",
+            "latitud": 4.6384223,
+            "longitud": -74.0847114,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicirrun",
+                "biciRUN",
+                "bicicletas",
+                "préstamo de bicicletas",
+                "cyt",
+                "454"
+            ],
+            "categoria": "MOVILIDAD"
+        },
+        {
+            "id": "bicirrun_uriel",
+            "nombre": "Estación Bicirrun · Salida al Uriel Gutiérrez",
+            "edificio": "",
+            "descripcion": "Punto de préstamo gratuito de bicicletas para moverse dentro del campus.",
+            "latitud": 4.6387678,
+            "longitud": -74.0885856,
+            "tieneRetoDisponible": false,
+            "alias": [
+                "bicirrun",
+                "biciRUN",
+                "bicicletas",
+                "préstamo de bicicletas",
+                "uriel gutiérrez",
+                "portería 700"
+            ],
+            "categoria": "MOVILIDAD"
         }
     ]
 }

@@ -18,6 +18,8 @@ enum class CategoriaLugar(
     COMIDA("Comida", "☕", 0xFFEF6C00.toInt()),
     SERVICIOS("Servicios", "🏦", 0xFF3949AB.toInt()),
     PLAZA("Plaza", "🌳", 0xFF2E7D32.toInt()),
+    // Para moverse por el campus: estaciones de Bicirrun (y más adelante porterías y ruta circular)
+    MOVILIDAD("Movilidad", "🚲", 0xFF00838F.toInt()),
     INTERNO("Interno", "🏗️", 0xFF9E9E9E.toInt(), visibleEnMapa = false);
 
     companion object {
@@ -25,7 +27,7 @@ enum class CategoriaLugar(
             entries.find { it.name == valor } ?: ACADEMICO
 
         /** Categorías que se ofrecen como filtro rápido en el mapa. */
-        val filtros = listOf(COMIDA, BIBLIOTECA, CULTURA, DEPORTE, SERVICIOS, LABORATORIO)
+        val filtros = listOf(MOVILIDAD, COMIDA, BIBLIOTECA, CULTURA, DEPORTE, SERVICIOS, LABORATORIO)
     }
 }
 

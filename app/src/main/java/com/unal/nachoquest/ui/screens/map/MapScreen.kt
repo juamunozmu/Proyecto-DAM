@@ -1,7 +1,9 @@
 package com.unal.nachoquest.ui.screens.map
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -18,6 +20,7 @@ import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +49,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -93,6 +98,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.unal.nachoquest.domain.model.Bicirrun
 import com.unal.nachoquest.domain.model.Capitulo
 import com.unal.nachoquest.domain.model.CategoriaLugar
 import com.unal.nachoquest.domain.model.Expresion
@@ -977,6 +983,11 @@ private fun FichaLugar(
             Text(punto.descripcion, style = MaterialTheme.typography.bodyMedium, color = Color.DarkGray)
         }
 
+        if (Bicirrun.esEstacion(punto.id)) {
+            Spacer(modifier = Modifier.height(10.dp))
+            InfoBicirrun()
+        }
+
         // Estado del capítulo de la historia (o del reto de lugar) en este lugar
         if (punto.tieneRetoDisponible && estadoReto != EstadoEdificioReto.SIN_RETO) {
             Spacer(modifier = Modifier.height(10.dp))
@@ -1062,6 +1073,71 @@ private fun FichaLugar(
             )
         }
     }
+}
+
+/** Horario, requisitos y contacto de Bicirrun, en la ficha de cada estación. */
+@Composable
+private fun InfoBicirrun() {
+    val context = LocalContext.current
+    val colorMovilidad = Color(CategoriaLugar.MOVILIDAD.colorArgb)
+    // El horario es el del campus, aunque el teléfono tenga otra zona horaria
+    val ahora = remember { java.time.ZonedDateTime.now(java.time.ZoneId.of("America/Bogota")) }
+    val abierto = Bicirrun.abierto(ahora.dayOfWeek, ahora.toLocalTime())
+
+    Text(
+        (if (abierto) "🟢 " else "⚪ ") + Bicirrun.estado(ahora.dayOfWeek, ahora.toLocalTime()),
+        color = if (abierto) NachoGreenDark else Color.DarkGray,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (abierto) NachoGreen.copy(alpha = 0.12f) else Color(0xFFEEEEEE))
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    // Con desplazamiento propio, para que la ficha no tape todo el mapa en pantallas pequeñas
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 230.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colorMovilidad.copy(alpha = 0.08f))
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Bicirrun.secciones.forEach { seccion ->
+            Column {
+                Text(
+                    "${seccion.emoji} ${seccion.titulo}",
+                    color = colorMovilidad,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp
+                )
+                seccion.lineas.forEach { linea ->
+                    Text("• $linea", color = Tinta, fontSize = 13.sp, lineHeight = 17.sp)
+                }
+            }
+        }
+        Text(Bicirrun.FUENTE, color = Color.Gray, fontSize = 11.sp, lineHeight = 14.sp)
+    }
+    Text(
+        "🌐 Registrarse en Bicirrun",
+        color = colorMovilidad,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Bicirrun.PAGINA)))
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "Entra a ${Bicirrun.PAGINA}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .padding(6.dp)
+    )
 }
 
 @Composable
