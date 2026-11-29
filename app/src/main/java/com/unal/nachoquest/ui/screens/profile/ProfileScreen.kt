@@ -55,7 +55,9 @@ import com.unal.nachoquest.ui.components.BotonJuego
 import com.unal.nachoquest.ui.components.ColorMoneda
 import com.unal.nachoquest.ui.components.Efecto
 import com.unal.nachoquest.ui.components.Nacho
+import com.unal.nachoquest.ui.components.PatronVibracion
 import com.unal.nachoquest.ui.components.Sonidos
+import com.unal.nachoquest.ui.components.Vibracion
 import com.unal.nachoquest.ui.components.tarjetaJuego
 import com.unal.nachoquest.ui.theme.EstiloEtiqueta
 import com.unal.nachoquest.ui.theme.NachoCream
@@ -81,6 +83,7 @@ fun ProfileScreen(
     val state by viewModel.profileState.collectAsState()
     var menuAbierto by remember { mutableStateOf(false) }
     var sonidoActivado by remember { mutableStateOf(Sonidos.activado) }
+    var vibracionActivada by remember { mutableStateOf(Vibracion.activada) }
     var confirmarReinicio by remember { mutableStateOf(false) }
 
     if (confirmarReinicio) {
@@ -160,6 +163,16 @@ fun ProfileScreen(
                             if (sonidoActivado) Sonidos.reproducir(Efecto.ACIERTO)
                         }
                     )
+                    if (Vibracion.disponible) {
+                        DropdownMenuItem(
+                            text = { Text(if (vibracionActivada) "📳 Vibración: activada" else "📴 Vibración: apagada") },
+                            onClick = {
+                                vibracionActivada = !vibracionActivada
+                                Vibracion.cambiarActivada(vibracionActivada)
+                                if (vibracionActivada) Vibracion.vibrar(PatronVibracion.LLEGADA)
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("🔄 Reiniciar progreso") },
                         onClick = {
