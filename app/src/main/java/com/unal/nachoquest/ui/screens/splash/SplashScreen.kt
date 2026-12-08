@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,11 +32,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.unal.nachoquest.domain.model.Expresion
@@ -107,13 +111,7 @@ fun SplashScreen(
                     alpha = escalaTitulo.value.coerceIn(0f, 1f)
                 }
             ) {
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = NachoYellow)) { append("Nacho") }
-                        withStyle(SpanStyle(color = Color.White)) { append("Quest") }
-                    },
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 68.sp, lineHeight = 68.sp)
-                )
+                TituloSplash()
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Explora. Descubre.\nVive la UNAL.",
@@ -174,6 +172,53 @@ fun SplashScreen(
 
             Spacer(modifier = Modifier.height(48.dp))
         }
+    }
+}
+
+@Composable
+private fun TituloSplash() {
+    val titulo = remember {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = NachoYellow)) { append("Nacho") }
+            withStyle(SpanStyle(color = Color.White)) { append("Quest") }
+        }
+    }
+    val estilo = MaterialTheme.typography.headlineLarge
+    val medidor = rememberTextMeasurer()
+    val densidad = LocalDensity.current
+
+    BoxWithConstraints {
+        val anchoMaximo = this.maxWidth
+        val anchoDisponible = with(densidad) {
+            Constraints(maxWidth = anchoMaximo.roundToPx())
+        }
+        val tamano = remember(titulo, estilo, medidor, anchoDisponible) {
+            var minimo = 1
+            var maximo = 68
+            while (minimo < maximo) {
+                val candidato = (minimo + maximo + 1) / 2
+                val medicion = medidor.measure(
+                    text = titulo,
+                    style = estilo.copy(fontSize = candidato.sp),
+                    softWrap = false,
+                    maxLines = 1,
+                    constraints = anchoDisponible
+                )
+                if (medicion.didOverflowWidth) {
+                    maximo = candidato - 1
+                } else {
+                    minimo = candidato
+                }
+            }
+            minimo.sp
+        }
+
+        Text(
+            text = titulo,
+            style = estilo.copy(fontSize = tamano, lineHeight = tamano),
+            softWrap = false,
+            maxLines = 1
+        )
     }
 }
 
