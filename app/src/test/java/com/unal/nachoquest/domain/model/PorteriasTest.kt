@@ -66,6 +66,63 @@ class PorteriasTest {
         assertEquals("No pasan vehículos", Paso.NINGUNO.texto("vehículos"))
     }
 
+    private fun reglas(id: String) = Porterias.reglasPara(Porterias.dePunto(id)!!).associate { it.titulo to it.lineas }
+
+    @Test
+    fun `las reglas de vehículos solo salen donde pasan vehículos`() {
+        assertEquals(listOf("Para entrar", "Bicicletas"), reglas("porteria_hemeroteca").keys.toList())
+        assertEquals(listOf("Para entrar"), reglas("edif_235").keys.toList())
+        assertEquals(listOf("Para entrar", "Bicicletas", "Vehículos"), reglas("porteria_calle53").keys.toList())
+        assertEquals(listOf("Para entrar", "Bicicletas", "Vehículos"), reglas("porteria_capilla_ingreso").keys.toList())
+    }
+
+    @Test
+    fun `por la capilla no entran visitantes, solo bicicletas y vehículos registrados`() {
+        val entrar = reglas("porteria_capilla_ingreso").getValue("Para entrar")
+        assertTrue(entrar.none { it.startsWith("Visitantes:") })
+        assertTrue(entrar.any { it == "Solo entran bicicletas y vehículos registrados de la comunidad universitaria." })
+        assertTrue(entrar.any { it.startsWith("Los visitantes no entran por aquí") })
+        assertTrue(reglas("porteria_capilla_ingreso").getValue("Vehículos").none { it.contains("salir") })
+    }
+
+    @Test
+    fun `por la salida de la capilla no se entra`() {
+        val salida = reglas("porteria_capilla_salida")
+        assertEquals(listOf("Bicicletas", "Vehículos"), salida.keys.toList())
+        assertEquals(listOf("Los vehículos pueden salir hasta las 11:00 p.m."), salida.getValue("Vehículos"))
+    }
+
+    @Test
+    fun `los visitantes en vehículo solo entran por la calle 53`() {
+        assertTrue(reglas("porteria_calle53").getValue("Vehículos").any { it.startsWith("También entran visitantes") })
+        val carrera45 = reglas("porteria_carrera45")
+        assertTrue(carrera45.getValue("Vehículos").any { it.startsWith("Solo entran vehículos registrados") })
+        assertTrue(carrera45.getValue("Vehículos").any { it == "Visitantes y vehículos sin registrar: por la Calle 53." })
+        // A pie sí entran visitantes
+        assertTrue(carrera45.getValue("Para entrar").any { it.startsWith("Visitantes:") })
+    }
+
+    @Test
+    fun `la fuente solo cita el sistema vehicular donde pasan vehículos`() {
+        assertTrue(Porterias.fuentePara(Porterias.dePunto("porteria_calle53")!!).contains("Gestión Vehicular"))
+        assertTrue(!Porterias.fuentePara(Porterias.dePunto("porteria_hemeroteca")!!).contains("Gestión Vehicular"))
+    }
+
+    @Test
+    fun `solo la portería del CAV deja pasar bicicletas sin registrar`() {
+        assertEquals(listOf("porteria_banco_popular"), Porterias.todas.filter { it.bicicletasSinRegistro }.map { it.puntoId })
+        Porterias.todas.filter { it.bicicletas.permite && !it.bicicletasSinRegistro }.forEach {
+            assertEquals(it.puntoId, "Solo pasan bicicletas registradas.", reglas(it.puntoId).getValue("Bicicletas").first())
+        }
+    }
+
+    @Test
+    fun `por cada portería pasa algo`() {
+        Porterias.todas.forEach { p ->
+            assertTrue(p.puntoId, p.peatonal != false || p.bicicletas.permite || p.vehiculos.permite)
+        }
+    }
+
     @Test
     fun `el ícono distingue las peatonales de las vehiculares`() {
         assertEquals("🚶", Porterias.dePunto("edif_235")?.emoji)

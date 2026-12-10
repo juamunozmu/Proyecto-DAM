@@ -7,7 +7,7 @@ import org.junit.Test
 class LimitesMapaTest {
 
     @Test
-    fun `con el zoom mínimo el campus llena justo el ancho de la pantalla`() {
+    fun `con el zoom mínimo el ancho visible llena justo la pantalla`() {
         val ancho = 1080
         val zoom = LimitesMapa.zoomMinimo(ancho)
         // Ancho del mundo en píxeles a ese zoom, y la parte que ocupa el área del campus
