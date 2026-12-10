@@ -322,11 +322,13 @@ object Historia {
         // ---------- Acto IV: El Sello Pendiente ----------
         Capitulo(
             numero = 14,
-            puntoId = "edif_861",
+            // El id del reto y del folio conservan «uriel» (el capítulo empezó en ese edificio)
+            // para no perder el progreso guardado
+            puntoId = "registro",
             retoId = "reto_uriel",
             titulo = "Todo Pendiente",
-            lugar = "Edificio Uriel Gutiérrez",
-            sinopsis = "Los carnés y los recibos de matrícula salen con un sello rojo: PENDIENTE. El rastro de tinta lleva a la sede administrativa de la universidad.",
+            lugar = "División de Registro",
+            sinopsis = "En la División de Registro, los carnés y los recibos de matrícula salen con un sello rojo: PENDIENTE. Hay que poner cada trámite en su bandeja antes de que el Sello los marque.",
             itemRequeridoId = "madeja_memoria",
             itemRecompensaId = "folio_uriel",
             xpRecompensa = 480,
@@ -621,8 +623,8 @@ object Historia {
         "cap14_intro" to listOf(
             LineaDialogo(Hablante.NARRADOR, "En la División de Registro, en el segundo piso del Polideportivo, la fila no avanza. Cada carné y cada recibo de matrícula sale con un sello rojo: PENDIENTE."),
             LineaDialogo(Hablante.NACHO, "¡{jugador}! Hasta mi carné dice «PENDIENTE». ¿Y esta casilla nueva? «Firma de quien guarda la memoria»... ¿Quién es ese?", Expresion.SORPRENDIDO),
-            LineaDialogo(Hablante.ENREDO, "¡Esta vez no fui yo, lo juro por mis cinco hilos! Seguí el rastro de tinta roja y llega hasta el Edificio Uriel Gutiérrez."),
-            LineaDialogo(Hablante.RECUERDO, "La sede administrativa de la universidad. Lleva el nombre de Uriel Gutiérrez, un estudiante que murió en 1954. Ahí se firma lo que hace que la universidad funcione."),
+            LineaDialogo(Hablante.ENREDO, "¡Esta vez no fui yo, lo juro por mis cinco hilos! El rastro de tinta roja empieza aquí mismo, en las ventanillas."),
+            LineaDialogo(Hablante.RECUERDO, "Por estas ventanillas pasa cada carné y cada matrícula de la universidad. Si aquí todo queda pendiente, nadie puede empezar ni terminar nada."),
             LineaDialogo(Hablante.SELLO, "¡PENDIENTE! ¡PENDIENTE! ¡PENDIENTE! Si nada se termina... nada se acaba. ¡Y si nada se acaba, nadie se va!"),
             LineaDialogo(Hablante.NACHO, "Revolvió todos los trámites. Pon cada papel en su bandeja antes de que lo selle, {jugador}.", Expresion.DECIDIDO)
         ),

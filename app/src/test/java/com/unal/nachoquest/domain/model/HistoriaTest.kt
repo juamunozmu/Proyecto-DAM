@@ -70,10 +70,10 @@ class HistoriaTest {
     }
 
     @Test
-    fun `quien terminó el acto III sigue con el acto IV en el Uriel Gutiérrez`() {
+    fun `quien terminó el acto III sigue con el acto IV en la División de Registro`() {
         val primero = Historia.capitulosDelActo(4).first()
         assertEquals(14, primero.numero)
-        assertEquals("edif_861", primero.puntoId)
+        assertEquals("registro", primero.puntoId)
         assertEquals("madeja_memoria", primero.itemRequeridoId)
         assertEquals(primero.puntoId, CatalogoItems.obtenerPorId("madeja_memoria")?.desbloqueaPuntoId)
         assertEquals("El Sello Pendiente", Historia.titulosActos[4])
@@ -84,7 +84,7 @@ class HistoriaTest {
     @Test
     fun `los folios del acto IV abren cada capítulo en orden`() {
         val acto4 = Historia.capitulosDelActo(4)
-        assertEquals(listOf("edif_861", "edif_500B", "edif_571", "edif_408A", "edif_862"), acto4.map { it.puntoId })
+        assertEquals(listOf("registro", "edif_500B", "edif_571", "edif_408A", "edif_862"), acto4.map { it.puntoId })
         acto4.zipWithNext().forEach { (anterior, siguiente) ->
             assertEquals(siguiente.puntoId, CatalogoItems.obtenerPorId(anterior.itemRecompensaId)?.desbloqueaPuntoId)
         }

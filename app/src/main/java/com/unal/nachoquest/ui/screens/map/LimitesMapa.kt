@@ -2,15 +2,17 @@ package com.unal.nachoquest.ui.screens.map
 
 /**
  * Área del mapa: los lugares del campus (edificios_unal.json) ocupan más o menos
- * lat 4.6324–4.6430 y lon -74.0911–-74.0798; se deja un margen de unos 250 m alrededor para
- * que se vean las calles de acceso (calle 26, carrera 30, calle 45) sin que sobre ciudad.
+ * lat 4.6324–4.6430 y lon -74.0911–-74.0798, y la ruta circular (ruta_circular.json) sale del
+ * campus hasta el CASE, al noroccidente (lat 4.6484, lon -74.0981). Se deja un margen de unos
+ * 250 m alrededor de todo para que se vean las calles de acceso (calle 26, carrera 30, calle 45)
+ * sin que sobre ciudad.
  */
 object LimitesMapa {
 
-    const val NORTE = 4.6455
+    const val NORTE = 4.6510
     const val SUR = 4.6300
     const val ESTE = -74.0775
-    const val OESTE = -74.0935
+    const val OESTE = -74.1005
 
     const val CENTRO_LAT = (NORTE + SUR) / 2
     const val CENTRO_LON = (ESTE + OESTE) / 2
@@ -21,10 +23,11 @@ object LimitesMapa {
     // Por si el cálculo según la pantalla no se puede hacer (vista sin medir)
     const val ZOOM_MINIMO_POR_DEFECTO = 16.0
 
-    // Ancho (en grados de longitud) que se ve con el zoom mínimo: el campus con unos 100 m de
-    // margen a cada lado. Es menor que el área navegable para que en pantallas verticales no
-    // sobre tanta ciudad arriba y abajo; el resto del margen se ve moviendo el mapa.
-    const val ANCHO_VISIBLE_MINIMO = 0.0133
+    // Ancho (en grados de longitud) que se ve con el zoom mínimo: la ruta circular completa
+    // (del CASE a la carrera 30) con unos 100 m de margen a cada lado. Es menor que el área
+    // navegable para que en pantallas verticales no sobre tanta ciudad arriba y abajo; el resto
+    // del margen se ve moviendo el mapa.
+    const val ANCHO_VISIBLE_MINIMO = 0.0200
 
     fun contiene(lat: Double, lon: Double): Boolean = lat in SUR..NORTE && lon in OESTE..ESTE
 

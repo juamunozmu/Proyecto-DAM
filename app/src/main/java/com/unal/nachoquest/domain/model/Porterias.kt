@@ -5,6 +5,8 @@ enum class Paso {
     NINGUNO, ENTRADA, SALIDA, ENTRADA_Y_SALIDA;
 
     val permite: Boolean get() = this != NINGUNO
+    val entra: Boolean get() = this == ENTRADA || this == ENTRADA_Y_SALIDA
+    val sale: Boolean get() = this == SALIDA || this == ENTRADA_Y_SALIDA
 
     /** «Bicicletas: solo entrada», «Vehículos: entrada y salida»... */
     fun texto(quien: String): String = when (this) {
@@ -21,6 +23,8 @@ enum class Paso {
  * @param peatonal si entran y salen peatones, o null si no se sabe.
  * @param sinRegistro si admite vehículos que no están registrados en el Sistema de Gestión
  * Vehicular (visitantes, o quien no tiene el carné a mano).
+ * @param bicicletasSinRegistro si deja pasar bicicletas que no están registradas (en las demás
+ * solo pasan las registradas).
  * @param porConfirmar si los datos todavía no se han verificado en el campus.
  */
 data class Porteria(
@@ -29,6 +33,7 @@ data class Porteria(
     val bicicletas: Paso,
     val vehiculos: Paso,
     val sinRegistro: Boolean = false,
+    val bicicletasSinRegistro: Boolean = false,
     val porConfirmar: Boolean = false,
     val nota: String? = null
 ) {
@@ -37,6 +42,9 @@ data class Porteria(
      * confundirse con las estaciones de Bicirrun; eso lo dice la ficha.
      */
     val emoji: String get() = if (vehiculos.permite) "🚗" else "🚶"
+
+    /** Si por aquí se puede entrar al campus de alguna forma (a pie, en bicicleta o en vehículo). */
+    val seEntra: Boolean get() = peatonal != false || bicicletas.entra || vehiculos.entra
 }
 
 /**
@@ -54,16 +62,20 @@ data class Porteria(
  * - Qué porterías son peatonales, para bicicletas o vehiculares, y cuál es ingreso o salida en la
  *   Capilla: confirmado por el equipo, que conoce el campus (28 nov 2026). La de la Hemeroteca
  *   está por confirmar. Ubicaciones: OpenStreetMap.
+ * - Bicicletas: solo pasan las registradas, salvo por la portería del Centro de Atención a
+ *   Visitantes, que admite las que no lo están (el equipo, 9 dic 2026).
+ * - El antiguo local del Banco Popular es desde el 27 jun 2023 el Centro de Atención a Visitantes
+ *   (Oficina de Planeación y Estadística de la sede, boletín de julio de 2023).
  */
 object Porterias {
 
-    const val FUENTE = "Fuentes: Sistema de Gestión Vehicular (movilidad.unal.edu.co), circulares de 2026 de la sede y el equipo de NachoQuest (nov 2026)."
 
     val todas = listOf(
         Porteria("edif_235", peatonal = true, bicicletas = Paso.NINGUNO, vehiculos = Paso.NINGUNO),
         Porteria(
             "porteria_banco_popular", peatonal = null, bicicletas = Paso.ENTRADA_Y_SALIDA, vehiculos = Paso.NINGUNO,
-            nota = "Sobre la Calle 26, junto al CAV y el antiguo Banco Popular."
+            bicicletasSinRegistro = true,
+            nota = "Sobre la Calle 26, junto al Centro de Atención a Visitantes (el antiguo local del Banco Popular)."
         ),
         Porteria(
             "porteria_calle45", peatonal = true, bicicletas = Paso.NINGUNO, vehiculos = Paso.NINGUNO,
@@ -93,7 +105,7 @@ object Porterias {
         Porteria(
             "porteria_hemeroteca", peatonal = true, bicicletas = Paso.ENTRADA_Y_SALIDA, vehiculos = Paso.NINGUNO,
             porConfirmar = true,
-            nota = "Al occidente, cerca de la Hemeroteca Nacional Universitaria."
+            nota = "Sobre la Avenida Calle 26, junto a la Hemeroteca Nacional Universitaria."
         )
     )
 
@@ -101,22 +113,64 @@ object Porterias {
 
     fun dePunto(puntoId: String): Porteria? = porPunto[puntoId]
 
-    /** Reglas que valen para todas las porterías. */
-    val reglas = listOf(
-        SeccionInfo(
-            "🪪", "Para entrar",
+    /**
+     * Las reglas que aplican en esa portería:
+     * - Para entrar: solo si se puede entrar. Los visitantes entran a pie, con su documento, por
+     *   las porterías peatonales; en vehículo, solo por la Calle 53. Por donde no entran peatones
+     *   (la Capilla) solo entran bicicletas y vehículos registrados de la comunidad.
+     * - Vehículos: solo donde pasan vehículos, y lo de entrar o salir según lo que permita.
+     */
+    fun reglasPara(porteria: Porteria): List<SeccionInfo> =
+        listOfNotNull(paraEntrar(porteria), bicicletas(porteria), vehiculos(porteria))
+
+    private fun bicicletas(p: Porteria): SeccionInfo? {
+        if (!p.bicicletas.permite) return null
+        val lineas = if (p.bicicletasSinRegistro) {
+            listOf("Pasan bicicletas aunque no estén registradas: es la única portería que lo permite.")
+        } else {
             listOf(
-                "Estudiantes, docentes, administrativos y egresados: carné institucional.",
-                "Visitantes: documento de identidad y registro en la portería."
+                "Solo pasan bicicletas registradas.",
+                "Las que no están registradas pasan por la portería del Centro de Atención a Visitantes, sobre la Calle 26."
             )
-        ),
-        SeccionInfo(
-            "🚗", "Vehículos",
-            listOf(
-                "Los de la comunidad deben estar registrados en el Sistema de Gestión Vehicular (movilidad.unal.edu.co).",
-                "Los que no están registrados entran y salen solo por la Calle 53.",
-                "Los vehículos pueden salir hasta las 11:00 p.m."
-            )
-        )
-    )
+        }
+        return SeccionInfo("🚲", "Bicicletas", lineas)
+    }
+
+    private fun paraEntrar(p: Porteria): SeccionInfo? {
+        if (!p.seEntra) return null
+        val lineas = mutableListOf("Estudiantes, docentes, administrativos y egresados: carné institucional.")
+        if (p.peatonal != false) {
+            lineas += "Visitantes: documento de identidad y registro en la portería."
+        } else {
+            val quienes = listOfNotNull("bicicletas".takeIf { p.bicicletas.entra }, "vehículos".takeIf { p.vehiculos.entra })
+            lineas += "Solo entran ${quienes.joinToString(" y ")} registrados de la comunidad universitaria."
+            // En vehículo entran por la Calle 53: eso lo dice la sección de vehículos
+            lineas += "Los visitantes no entran por aquí: a pie, por una portería peatonal."
+        }
+        return SeccionInfo("🪪", "Para entrar", lineas)
+    }
+
+    private fun vehiculos(p: Porteria): SeccionInfo? {
+        if (!p.vehiculos.permite) return null
+        val lineas = mutableListOf<String>()
+        if (p.vehiculos.entra) {
+            if (p.sinRegistro) {
+                lineas += "Entran los vehículos registrados en el Sistema de Gestión Vehicular (movilidad.unal.edu.co)."
+                lineas += "También entran visitantes y vehículos sin registrar: es la única portería que los admite."
+            } else {
+                lineas += "Solo entran vehículos registrados en el Sistema de Gestión Vehicular (movilidad.unal.edu.co)."
+                lineas += "Visitantes y vehículos sin registrar: por la Calle 53."
+            }
+        }
+        if (p.vehiculos.sale) lineas += "Los vehículos pueden salir hasta las 11:00 p.m."
+        return SeccionInfo("🚗", "Vehículos", lineas)
+    }
+
+    /** De dónde sale la información de esa portería. */
+    fun fuentePara(porteria: Porteria): String =
+        if (porteria.vehiculos.permite) {
+            "Fuentes: Sistema de Gestión Vehicular (movilidad.unal.edu.co), circulares de 2026 de la sede y el equipo de NachoQuest (nov 2026)."
+        } else {
+            "Fuentes: circulares de 2026 de la sede y el equipo de NachoQuest (nov 2026)."
+        }
 }
