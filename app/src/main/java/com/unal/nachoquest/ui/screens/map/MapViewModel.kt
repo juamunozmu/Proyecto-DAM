@@ -6,11 +6,16 @@ import androidx.lifecycle.viewModelScope
 import com.unal.nachoquest.domain.model.Capitulo
 import com.unal.nachoquest.domain.model.CatalogoItems
 import com.unal.nachoquest.domain.model.CategoriaLugar
+import com.unal.nachoquest.domain.model.DatosRutaCircular
+import com.unal.nachoquest.domain.model.EstadoBus
 import com.unal.nachoquest.domain.model.Historia
 import com.unal.nachoquest.domain.model.ItemInventario
 import com.unal.nachoquest.domain.model.Logros
 import com.unal.nachoquest.domain.model.PointOfInterest
+import com.unal.nachoquest.domain.model.LugarParada
 import com.unal.nachoquest.domain.model.RetosLugares
+import com.unal.nachoquest.domain.model.RutaCircular
+import com.unal.nachoquest.domain.model.TrazadoRuta
 import com.unal.nachoquest.domain.repository.UserRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,6 +32,8 @@ import org.osmdroid.bonuspack.routing.OSRMRoadManager
 import org.osmdroid.bonuspack.routing.Road
 import org.osmdroid.util.GeoPoint
 import java.text.Normalizer
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Locale
 import javax.inject.Inject
 
@@ -39,6 +46,9 @@ private const val DESVIO_PARA_RECALCULAR_METROS = 45.0
 private const val MS_ENTRE_RECALCULOS = 20_000L
 // Velocidad media caminando, para estimar el tiempo si no hay servicio de rutas
 private const val VELOCIDAD_PEATON_MS = 1.3
+
+/** Los horarios son los del campus, aunque el teléfono tenga otra zona horaria. */
+val ZONA_CAMPUS: ZoneId = ZoneId.of("America/Bogota")
 
 enum class EstadoEdificioReto {
     BLOQUEADO_HISTORIA, // Falta ítem requerido
@@ -87,10 +97,15 @@ data class MapUiState(
     val searchQuery: String = "",
     val filtroCategoria: CategoriaLugar? = null,
     val resultadosBusqueda: List<PointOfInterest> = emptyList(),
+    // La lista de resultados se cierra al tocar el mapa; el filtro sigue marcando sus lugares
+    val listaAbierta: Boolean = true,
     val ruta: Ruta? = null,
     val calculandoRuta: Boolean = false,
     val llegadaA: PointOfInterest? = null,
-    val aviso: AvisoMapa? = null
+    val aviso: AvisoMapa? = null,
+    // La ruta circular (null mientras se carga o si el archivo no se pudo leer)
+    val rutaCircular: DatosRutaCircular? = null,
+    val mostrarRutaCircular: Boolean = false
 ) {
     /** Capítulo de la historia que el jugador debe jugar ahora (null si ya terminó). */
     val capituloObjetivo: Capitulo?
@@ -170,6 +185,19 @@ class MapViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            val ruta = withContext(Dispatchers.IO) {
+                try {
+                    val texto = context.assets.open(RutaCircular.ARCHIVO).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    // Trazado suavizado y con las pasadas repetidas unidas (el bus va sobre él)
+                    TrazadoRuta.limpiar(RutaCircular.desdeJson(texto))
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    null
+                }
+            }
+            _mapState.update { it.copy(rutaCircular = ruta) }
+        }
+        viewModelScope.launch {
             userRepository.userProfileFlow.collect { perfil ->
                 _mapState.update {
                     it.copy(
@@ -222,14 +250,63 @@ class MapViewModel @Inject constructor(
     }
 
     fun actualizarBusqueda(query: String) {
-        _mapState.update { it.copy(searchQuery = query, filtroCategoria = null).conResultados() }
+        _mapState.update {
+            // Al escribir se quita el botón elegido (un filtro o la ruta circular)
+            it.copy(
+                searchQuery = query,
+                filtroCategoria = null,
+                mostrarRutaCircular = it.mostrarRutaCircular && query.isBlank()
+            ).conResultados()
+        }
     }
+
+    // Los botones de la fila (la ruta circular y los filtros) se eligen de a uno: tocar uno
+    // apaga el que estuviera elegido, y tocar el elegido lo apaga
 
     fun alternarFiltro(categoria: CategoriaLugar) {
         _mapState.update {
+            // Si el filtro ya estaba elegido pero su lista se había cerrado, se vuelve a abrir
+            if (it.filtroCategoria == categoria && !it.listaAbierta) return@update it.copy(listaAbierta = true)
             val nuevo = if (it.filtroCategoria == categoria) null else categoria
-            it.copy(filtroCategoria = nuevo, searchQuery = "").conResultados()
+            it.copy(filtroCategoria = nuevo, searchQuery = "", mostrarRutaCircular = false).conResultados()
         }
+    }
+
+    /** Cierra la lista de resultados (al tocar el mapa), sin quitar el filtro ni lo escrito. */
+    fun cerrarLista() {
+        if (_mapState.value.listaAbierta) _mapState.update { it.copy(listaAbierta = false) }
+    }
+
+    // ---------- Ruta circular ----------
+
+    fun alternarRutaCircular() {
+        if (_mapState.value.rutaCircular == null) {
+            _mapState.update { it.copy(aviso = AvisoMapa("No se pudo cargar la ruta circular")) }
+            return
+        }
+        _mapState.update {
+            if (it.mostrarRutaCircular) {
+                it.copy(mostrarRutaCircular = false)
+            } else {
+                it.copy(mostrarRutaCircular = true, filtroCategoria = null, searchQuery = "", resultadosBusqueda = emptyList())
+            }
+        }
+    }
+
+    /** Al tocar una parada: cuándo llega el próximo bus. */
+    fun tocarParadaRuta(lugar: LugarParada) {
+        val ruta = _mapState.value.rutaCircular ?: return
+        val ahora = ZonedDateTime.now(ZONA_CAMPUS)
+        val dia = ahora.dayOfWeek
+        val hora = ahora.toLocalTime()
+        val bus = RutaCircular.estado(ruta, dia, hora)
+        val texto = when {
+            bus is EstadoBus.EnRuta && bus.parada?.nombre == lugar.nombre -> "🚌 ${lugar.nombre}: el bus está aquí ahora"
+            else -> RutaCircular.proximaLlegada(ruta, lugar.nombre, dia, hora)
+                ?.let { "🚏 ${lugar.nombre}: próximo bus a las ${RutaCircular.horaLegible(it)}" }
+                ?: "🚏 ${lugar.nombre}: hoy ya no pasa el bus"
+        }
+        _mapState.update { it.copy(aviso = AvisoMapa(texto)) }
     }
 
     fun limpiarBusqueda() {
@@ -247,7 +324,10 @@ class MapViewModel @Inject constructor(
                     punto.alias.any { normalizar(it).contains(q) }
             }
         }
-        return copy(resultadosBusqueda = resultados.sortedBy { p -> calcularDistanciaMetros(p) ?: Double.MAX_VALUE })
+        return copy(
+            resultadosBusqueda = resultados.sortedBy { p -> calcularDistanciaMetros(p) ?: Double.MAX_VALUE },
+            listaAbierta = true
+        )
     }
 
     fun seleccionarPunto(punto: PointOfInterest) {
@@ -263,7 +343,7 @@ class MapViewModel @Inject constructor(
             )
             else -> null
         }
-        _mapState.update { it.copy(puntoSeleccionado = punto, aviso = aviso ?: it.aviso) }
+        _mapState.update { it.copy(puntoSeleccionado = punto, aviso = aviso ?: it.aviso, listaAbierta = false) }
     }
 
     fun cerrarDetalle() {

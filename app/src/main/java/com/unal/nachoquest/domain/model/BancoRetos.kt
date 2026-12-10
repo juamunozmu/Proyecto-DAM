@@ -432,25 +432,27 @@ object BancoRetos {
                 insigniaRecompensaId = "insignia_relevos",
                 coleccionableRecompensaId = "col_testigo"
             )
-            // Las cuatro primeras eran del reto de lugar del edificio, que pasó a ser capítulo.
+            // El capítulo se juega en la División de Registro (el id conserva «uriel» porque empezó
+            // en ese edificio; sus preguntas sobre Uriel Gutiérrez volvieron a su reto de lugar).
             // Datos verificados en noviembre de 2026: la División de Registro de la Sede Bogotá
-            // atiende en el Polideportivo y se encarga de carnés y recibos de matrícula
+            // atiende en el Polideportivo y se encarga de carnés y recibos de matrícula; el ala
+            // donde atiende da hacia la Biblioteca Central (el equipo, dic 2026)
             "reto_uriel" -> RetoQuiz(
                 id = "reto_uriel",
                 puntoInteresId = puntoId,
                 titulo = "Capítulo 14: Todo Pendiente",
-                descripcion = "Donde se firma lo que hace andar la universidad.",
+                descripcion = "Por donde pasa cada carné y cada matrícula de la universidad.",
                 preguntas = listOf(
-                    Pregunta("uriel_1", "¿Quién fue Uriel Gutiérrez, que da nombre a este edificio?",
-                        listOf("Un estudiante asesinado en el campus", "Un rector de la universidad", "Un arquitecto", "Un presidente de Colombia"), 0),
-                    Pregunta("uriel_2", "¿En qué año murió Uriel Gutiérrez?",
-                        listOf("1954", "1929", "1948", "1971"), 0),
-                    Pregunta("uriel_3", "¿Quién gobernaba Colombia cuando murió Uriel Gutiérrez?",
-                        listOf("Gustavo Rojas Pinilla", "Alfonso López Pumarejo", "Carlos Lleras Restrepo", "Laureano Gómez"), 0),
-                    Pregunta("uriel_4", "¿Qué estudiante murió el 8 de junio de 1929, la otra fecha que recuerda el Día del Estudiante Caído?",
-                        listOf("Gonzalo Bravo Pérez", "Camilo Torres", "Jorge Eliécer Gaitán", "Manuel Ancízar"), 0),
-                    Pregunta("uriel_5", "En la Sede Bogotá, ¿qué oficina se encarga de la carnetización y de los recibos de matrícula?",
-                        listOf("La División de Registro", "La Biblioteca Central", "El Museo de Arte", "El Observatorio Astronómico"), 0)
+                    Pregunta("registro_1", "En la Sede Bogotá, ¿qué oficina se encarga de la carnetización y de los recibos de matrícula?",
+                        listOf("La División de Registro", "La Biblioteca Central", "El Museo de Arte", "El Observatorio Astronómico"), 0),
+                    Pregunta("registro_2", "¿En qué edificio atiende la División de Registro de la Sede Bogotá?",
+                        listOf("El Centro Polideportivo", "El Edificio Uriel Gutiérrez", "La Biblioteca Central", "El Edificio Manuel Ancízar"), 0),
+                    Pregunta("registro_3", "¿Hacia qué edificio da el ala del Polideportivo donde atiende Registro?",
+                        listOf("La Biblioteca Central", "El Estadio Alfonso López", "La Capilla", "El Auditorio León de Greiff"), 0),
+                    Pregunta("registro_4", "¿Qué documento tramitado en Registro te piden en las porterías para entrar al campus?",
+                        listOf("El carné institucional", "El recibo de la luz", "El pasaporte", "La libreta militar"), 0),
+                    Pregunta("registro_5", "¿Qué número tiene el Centro Polideportivo, donde está Registro?",
+                        listOf("103", "401", "861", "500"), 0)
                 ),
                 recompensaXp = 480,
                 recompensaMonedas = 95,

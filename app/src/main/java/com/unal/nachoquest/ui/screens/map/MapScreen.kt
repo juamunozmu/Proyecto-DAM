@@ -1,10 +1,13 @@
 package com.unal.nachoquest.ui.screens.map
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
@@ -18,6 +21,7 @@ import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +50,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,11 +72,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +89,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,13 +102,20 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.unal.nachoquest.domain.model.Bicirrun
 import com.unal.nachoquest.domain.model.Capitulo
 import com.unal.nachoquest.domain.model.CategoriaLugar
+import com.unal.nachoquest.domain.model.EstadoBus
 import com.unal.nachoquest.domain.model.Expresion
 import com.unal.nachoquest.domain.model.Historia
 import com.unal.nachoquest.domain.model.ItemInventario
+import com.unal.nachoquest.domain.model.Paso
 import com.unal.nachoquest.domain.model.PointOfInterest
+import com.unal.nachoquest.domain.model.Porteria
+import com.unal.nachoquest.domain.model.Porterias
+import com.unal.nachoquest.domain.model.SeccionInfo
 import com.unal.nachoquest.domain.model.RetosLugares
+import com.unal.nachoquest.domain.model.RutaCircular
 import com.unal.nachoquest.ui.components.BotonJuego
 import com.unal.nachoquest.ui.components.Efecto
 import com.unal.nachoquest.ui.components.Etiqueta
@@ -149,27 +165,39 @@ private class CapaUbicacion(
     }
 }
 
-private const val RADIO_BRUMA_METROS = 105f
-
 /**
  * La bruma del Olvido sobre el mapa: cubre los edificios cuyos capítulos siguen sin completarse
- * y se despeja a medida que el jugador recupera los fragmentos.
+ * y se despeja a medida que el jugador recupera los fragmentos. Cada nube deriva alrededor de su
+ * edificio y cambia de tamaño ([MovimientoBruma]), para no tapar siempre los mismos edificios.
  */
 private class CapaBruma : Overlay() {
     var centros: List<GeoPoint> = emptyList()
+    // Instante que se dibuja; lo avanza la animación de MapScreen
+    var tiempoMs: Long = 0L
     private val pincel = Paint(Paint.ANTI_ALIAS_FLAG)
     private val punto = Point()
-    private val colores = intArrayOf(0xE06E7076.toInt(), 0xA66E7076.toInt(), 0x006E7076)
-    private val paradas = floatArrayOf(0f, 0.55f, 1f)
+    private val posicion = GeoPoint(0.0, 0.0)
+    private val matriz = Matrix()
+    // Un solo degradado de radio 1 en el origen: se mueve y escala con la matriz en cada nube,
+    // en vez de crear uno nuevo en cada cuadro de la animación
+    private val degradado = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xC86E7076.toInt(), 0x946E7076.toInt(), 0x006E7076),
+        floatArrayOf(0f, 0.55f, 1f),
+        Shader.TileMode.CLAMP
+    ).also { pincel.shader = it }
 
     override fun draw(canvas: Canvas, projection: Projection) {
-        centros.forEach { centro ->
-            projection.toPixels(centro, punto)
-            val radio = projection.metersToPixels(RADIO_BRUMA_METROS, centro.latitude, projection.zoomLevel)
-            if (radio <= 0f) return@forEach
-            pincel.shader = RadialGradient(
-                punto.x.toFloat(), punto.y.toFloat(), radio, colores, paradas, Shader.TileMode.CLAMP
-            )
+        centros.forEachIndexed { i, centro ->
+            val nube = MovimientoBruma.estado(i, tiempoMs)
+            val (dLat, dLon) = MovimientoBruma.desplazarGrados(centro.latitude, nube.norteMetros, nube.esteMetros)
+            posicion.setCoords(centro.latitude + dLat, centro.longitude + dLon)
+            projection.toPixels(posicion, punto)
+            val radio = projection.metersToPixels(nube.radioMetros.toFloat(), posicion.latitude, projection.zoomLevel)
+            if (radio <= 0f) return@forEachIndexed
+            matriz.setScale(radio, radio)
+            matriz.postTranslate(punto.x.toFloat(), punto.y.toFloat())
+            degradado.setLocalMatrix(matriz)
             canvas.drawCircle(punto.x.toFloat(), punto.y.toFloat(), radio, pincel)
         }
     }
@@ -190,6 +218,15 @@ private class CacheMapa {
     var lineaRuta: Polyline? = null
     var clusterer: RadiusMarkerClusterer? = null
     val bruma = CapaBruma()
+    // Ruta circular: la línea y las paradas se dibujan una vez; el bus se mueve cada segundo
+    var rutaCircularDibujada = false
+    val capasRutaCircular = mutableListOf<Overlay>()
+    // Las paradas se ven siempre (como el bus); solo la línea depende del botón
+    val paradasRutaCircular = mutableListOf<Marker>()
+    var marcadorBus: Marker? = null
+    // Alto en píxeles de los paneles de arriba (buscador, filtros, avisos); no es estado de
+    // Compose para no recomponer la pantalla mientras se animan
+    var altoPanelesPx = 0
     val sueltos = mutableListOf<Marker>()
     val pines = mutableMapOf<String, Drawable>()
 }
@@ -309,6 +346,49 @@ fun MapScreen(
     // Posición real del GPS para la brújula (en el modo de pruebas no tiene sentido)
     val ubicacionReal = state.ubicacionUsuario.takeUnless { state.modoSimulacionGps }
 
+    // La bruma se mueve: se redibuja el mapa unas 20 veces por segundo mientras haya nubes. Usa el
+    // reloj de cuadros de Compose, que se detiene con la app en segundo plano
+    LaunchedEffect(mapViewReference) {
+        val mapa = mapViewReference ?: return@LaunchedEffect
+        var ultimo = 0L
+        while (true) {
+            withFrameMillis { ahora ->
+                if (cache.bruma.centros.isNotEmpty() && ahora - ultimo >= 50) {
+                    ultimo = ahora
+                    cache.bruma.tiempoMs = System.currentTimeMillis()
+                    mapa.invalidate()
+                }
+            }
+        }
+    }
+
+    // Ruta circular: el bus siempre está en el mapa y se mueve cada segundo según el horario. Se
+    // mueve el marcador directamente (sin recomponer la pantalla); el reloj de cuadros de Compose
+    // detiene el ciclo con la app en segundo plano
+    var estadoBus by remember { mutableStateOf<EstadoBus?>(null) }
+    LaunchedEffect(state.rutaCircular, mapViewReference) {
+        val ruta = state.rutaCircular ?: return@LaunchedEffect
+        val mapa = mapViewReference ?: return@LaunchedEffect
+        while (true) {
+            withFrameMillis { }
+            val ahora = java.time.ZonedDateTime.now(ZONA_CAMPUS)
+            val estado = RutaCircular.estado(ruta, ahora.dayOfWeek, ahora.toLocalTime())
+            estadoBus = estado
+            moverBus(mapa, estado, cache)
+            delay(1000)
+        }
+    }
+    val hayEstadoBus by remember { derivedStateOf { estadoBus != null } }
+    val listaVisible = state.resultadosBusqueda.isNotEmpty() && state.listaAbierta
+    // Al mostrar la ruta circular, encuadrarla completa en el espacio que dejan libre los paneles
+    // de arriba. Se espera a que aparezca la franja del bus para medirlos ya con ella
+    LaunchedEffect(state.mostrarRutaCircular) {
+        val ruta = state.rutaCircular?.takeIf { state.mostrarRutaCircular } ?: return@LaunchedEffect
+        delay(350)
+        val mapa = mapViewReference ?: return@LaunchedEffect
+        encuadrarDebajoDePaneles(mapa, ruta.puntos.map { GeoPoint(it.lat, it.lon) }, cache.altoPanelesPx)
+    }
+
     // Al trazar una ruta nueva, encuadrarla completa
     LaunchedEffect(state.ruta?.puntos) {
         val puntos = state.ruta?.puntos ?: return@LaunchedEffect
@@ -369,17 +449,41 @@ fun MapScreen(
                     overlays.add(cache.bruma)
                     overlays.add(capa)
                     locationOverlay = capa
+                    // Tocar el mapa (fuera de los marcadores) cierra la lista de resultados
+                    overlays.add(0, org.osmdroid.views.overlay.MapEventsOverlay(object : org.osmdroid.events.MapEventsReceiver {
+                        override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                            viewModel.cerrarLista()
+                            return false
+                        }
+
+                        override fun longPressHelper(p: GeoPoint?): Boolean = false
+                    }))
+                    // El bus de la ruta circular; aparece cuando se carga la ruta
+                    cache.marcadorBus = crearMarcadorBus(this, ctx, viewModel).also { overlays.add(it) }
                 }
             },
             update = { mapView ->
                 actualizarRuta(mapView, state.ruta, cache)
                 actualizarMarcadores(mapView, state, cache, context, viewModel)
+                actualizarRutaCircular(mapView, state, cache, context, viewModel)
             },
             modifier = Modifier.fillMaxSize()
         )
 
         // Parte superior: buscador, filtros y misión / navegación
-        Column(modifier = Modifier.align(Alignment.TopCenter)) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onGloballyPositioned { capa ->
+                    // Lo que tapan los paneles: el mapa puede bajar esa altura más allá de su
+                    // límite norte, para que lo que queda debajo de ellos se pueda ver
+                    val alto = capa.size.height
+                    if (alto != cache.altoPanelesPx) {
+                        cache.altoPanelesPx = alto
+                        mapViewReference?.setScrollableAreaLimitLatitude(LimitesMapa.NORTE, LimitesMapa.SUR, alto)
+                    }
+                }
+        ) {
             BarraBusqueda(
                 texto = state.searchQuery,
                 modoSimulacion = state.modoSimulacionGps,
@@ -406,6 +510,21 @@ fun MapScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item {
+                    val activo = state.mostrarRutaCircular
+                    Text(
+                        text = "🚌 Ruta circular",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (activo) Color.White else Color(0xFF333333),
+                        modifier = Modifier
+                            .shadow(2.dp, RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (activo) ColorRutaCircular else Color.White)
+                            .clickable { viewModel.alternarRutaCircular() }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
                 items(CategoriaLugar.filtros) { categoria ->
                     val activo = state.filtroCategoria == categoria
                     Text(
@@ -423,22 +542,45 @@ fun MapScreen(
                 }
             }
 
+            // Dónde va el bus de la ruta circular; al tocarlo, el mapa se centra en él
+            AnimatedVisibility(visible = state.mostrarRutaCircular && hayEstadoBus && !listaVisible) {
+                // Se lee aquí para que cada segundo solo se recomponga la franja
+                val bus = estadoBus
+                Text(
+                    text = "🚌 " + (bus?.mensaje ?: ""),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                        .shadow(2.dp, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ColorRutaCircular)
+                        .clickable {
+                            bus?.posicion?.let { mapViewReference?.controller?.animateTo(GeoPoint(it.lat, it.lon), ZOOM_ENFOQUE, 900L) }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             // Resultados de búsqueda o filtro
-            AnimatedVisibility(visible = state.resultadosBusqueda.isNotEmpty()) {
+            AnimatedVisibility(visible = listaVisible) {
                 ListaResultados(
                     resultados = state.resultadosBusqueda,
                     estado = state,
                     onElegir = { punto ->
-                        viewModel.limpiarBusqueda()
+                        // Desde una categoría, el filtro sigue marcando sus lugares; desde el
+                        // buscador, se limpia lo escrito
+                        if (state.filtroCategoria != null) viewModel.cerrarLista() else viewModel.limpiarBusqueda()
                         viewModel.seleccionarPunto(punto)
                         mapViewReference?.let { enfocar(it, punto) }
                     }
                 )
             }
 
-            val sinPanelesAbiertos = state.resultadosBusqueda.isEmpty() && state.puntoSeleccionado == null && state.llegadaA == null
+            val sinPanelesAbiertos = !listaVisible && state.puntoSeleccionado == null && state.llegadaA == null
             AnimatedVisibility(visible = sinPanelesAbiertos && (state.ruta != null || state.calculandoRuta)) {
                 BannerNavegacion(state.ruta, state.calculandoRuta, ubicacionReal, onCancelar = viewModel::cancelarRuta)
             }
@@ -545,6 +687,28 @@ fun MapScreen(
 
 private const val ZOOM_ENFOQUE = 18.0
 
+/**
+ * Encuadra [puntos] en la parte del mapa que no tapan los paneles de arriba ([arribaPx] de alto),
+ * con un margen alrededor.
+ */
+private fun encuadrarDebajoDePaneles(mapView: MapView, puntos: List<GeoPoint>, arribaPx: Int) {
+    if (puntos.size < 2 || mapView.width == 0) return
+    val margen = (24 * mapView.resources.displayMetrics.density).toInt()
+    val caja = BoundingBox.fromGeoPoints(puntos)
+    val ancho = mapView.width - 2 * margen
+    val alto = mapView.height - arribaPx - 2 * margen
+    if (ancho <= 0 || alto <= 0) return
+    mapView.setScrollableAreaLimitLatitude(LimitesMapa.NORTE, LimitesMapa.SUR, arribaPx)
+    val zoom = MapView.getTileSystem().getBoundingBoxZoom(caja, ancho, alto)
+        .coerceIn(mapView.minZoomLevel, mapView.maxZoomLevel)
+    // El centro del espacio libre está más abajo que el de la pantalla: el mapa se centra un poco
+    // más al norte para que la ruta quede en medio de ese espacio
+    val bajarPx = arribaPx / 2.0
+    val metros = bajarPx * TileSystem.GroundResolution(caja.centerLatitude, zoom)
+    val centro = GeoPoint(caja.centerLatitude + metros / 111_320.0, caja.centerLongitude)
+    mapView.controller.animateTo(centro, zoom, 900L)
+}
+
 /** Centra el mapa en un lugar dejándolo en la mitad superior, para que la ficha no lo tape. */
 private fun enfocar(mapView: MapView, punto: PointOfInterest) {
     val metrosPorPixel = TileSystem.GroundResolution(punto.latitud, ZOOM_ENFOQUE)
@@ -572,6 +736,209 @@ private fun actualizarRuta(mapView: MapView, ruta: Ruta?, cache: CacheMapa) {
     cache.puntosRuta = ruta?.puntos
     mapView.invalidate()
 }
+
+private val ColorRutaCircular = Color(0xFFE65100)
+
+/** Dibuja las paradas (siempre) y pone o quita la línea de la ruta circular (según el botón). */
+private fun actualizarRutaCircular(
+    mapView: MapView,
+    state: MapUiState,
+    cache: CacheMapa,
+    context: Context,
+    viewModel: MapViewModel
+) {
+    if (cache.paradasRutaCircular.isEmpty()) state.rutaCircular?.let { dibujarParadas(mapView, it, cache, context, viewModel) }
+    val ruta = state.rutaCircular?.takeIf { state.mostrarRutaCircular }
+    if ((ruta != null) == cache.rutaCircularDibujada) return
+    mapView.overlays.removeAll(cache.capasRutaCircular)
+    cache.capasRutaCircular.clear()
+    cache.rutaCircularDibujada = ruta != null
+    if (ruta == null) {
+        mapView.invalidate()
+        return
+    }
+
+    val linea = Polyline(mapView).apply {
+        setPoints(ruta.puntos.map { GeoPoint(it.lat, it.lon) })
+        // Opaca: donde las dos pasadas se tocan no se ve más oscura
+        outlinePaint.color = ColorRutaCircular.toArgb()
+        outlinePaint.strokeWidth = 11f
+        outlinePaint.strokeCap = Paint.Cap.ROUND
+        outlinePaint.strokeJoin = Paint.Join.ROUND
+        setOnClickListener { _, _, _ -> false }
+    }
+    mapView.overlays.add(0, linea)
+    cache.capasRutaCircular.add(linea)
+
+    subirBus(mapView, cache)
+    mapView.invalidate()
+}
+
+/** Las paradas de la ruta circular: un bus pequeño en cada una, siempre visibles. */
+private fun dibujarParadas(
+    mapView: MapView,
+    ruta: com.unal.nachoquest.domain.model.DatosRutaCircular,
+    cache: CacheMapa,
+    context: Context,
+    viewModel: MapViewModel
+) {
+    // Las paradas son un bus pequeño del color de la ruta (el que se mueve es rojo y más grande)
+    val pinParada = cache.pines.getOrPut("parada_ruta") { crearIconoBus(context, ColorRutaCircular.toArgb(), 30) }
+    RutaCircular.lugares(ruta).forEach { lugar ->
+        val marker = Marker(mapView).apply {
+            position = GeoPoint(lugar.lat, lugar.lon)
+            icon = pinParada
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            title = lugar.nombre
+            setInfoWindow(null)
+            setOnMarkerClickListener { _, _ ->
+                viewModel.tocarParadaRuta(lugar)
+                true
+            }
+        }
+        mapView.overlays.add(marker)
+        cache.paradasRutaCircular.add(marker)
+    }
+
+    subirBus(mapView, cache)
+    mapView.invalidate()
+}
+
+/** El bus: una silueta roja sin pin, para que se distinga de los lugares. Al tocarlo se muestra o se oculta el recorrido. */
+private fun crearMarcadorBus(mapView: MapView, context: Context, viewModel: MapViewModel): Marker =
+    Marker(mapView).apply {
+        icon = crearIconoBus(context, android.graphics.Color.rgb(198, 40, 40), 44)
+        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        title = "Ruta circular"
+        setInfoWindow(null)
+        isEnabled = false
+        setOnMarkerClickListener { _, _ ->
+            viewModel.alternarRutaCircular()
+            true
+        }
+    }
+
+/**
+ * Deja las paradas y el bus encima de las demás capas (los marcadores de los lugares se vuelven a
+ * agregar cada vez que cambian).
+ */
+private fun subirBus(mapView: MapView, cache: CacheMapa) {
+    mapView.overlays.removeAll(cache.paradasRutaCircular)
+    mapView.overlays.addAll(cache.paradasRutaCircular)
+    val bus = cache.marcadorBus ?: return
+    mapView.overlays.remove(bus)
+    mapView.overlays.add(bus)
+}
+
+/** Pone el bus donde va; parqueado (esperando o sin servicio) se queda en el punto de inicio. */
+private fun moverBus(mapView: MapView, estado: EstadoBus, cache: CacheMapa) {
+    val bus = cache.marcadorBus ?: return
+    val nueva = GeoPoint(estado.posicion.lat, estado.posicion.lon)
+    if (bus.isEnabled && nueva == bus.position) return
+    bus.isEnabled = true
+    bus.position = nueva
+    mapView.invalidate()
+}
+
+// Ícono «directions bus» de Material Icons (licencia Apache 2.0), en una cuadrícula de 24 x 24
+private const val TRAZO_BUS =
+    "M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1" +
+        "c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10z" +
+        "M7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17z" +
+        "M16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5z" +
+        "M18,11H6V6h12v5z"
+
+/** Silueta de bus con borde blanco (resalta sobre las calles y el verde del mapa), de [ladoDp] de lado. */
+private fun crearIconoBus(context: Context, color: Int, ladoDp: Int): Drawable {
+    val density = context.resources.displayMetrics.density
+    val lado = (ladoDp * density).toInt()
+    val bitmap = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val trazo = androidx.core.graphics.PathParser.createPathFromPathData(TRAZO_BUS).apply {
+        fillType = Path.FillType.EVEN_ODD
+    }
+    // El ícono ocupa 16 x 19 de la cuadrícula: se escala dejando sitio al borde blanco
+    val escala = lado / 24f
+    canvas.scale(escala, escala)
+    canvas.drawPath(trazo, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2.6f
+        strokeJoin = Paint.Join.ROUND
+        setShadowLayer(1.2f, 0f, 0.4f, 0x66000000)
+    })
+    // Ventana y ruedas en blanco, para que no se vea el mapa a través del bus
+    val blanco = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.WHITE }
+    canvas.drawRect(6f, 6f, 18f, 11f, blanco)
+    canvas.drawCircle(7.5f, 15.5f, 1.5f, blanco)
+    canvas.drawCircle(16.5f, 15.5f, 1.5f, blanco)
+    canvas.drawPath(trazo, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+/** Silueta de bicicleta con borde blanco, sin pin (estaciones de Bicirrun). */
+private fun crearIconoBicicleta(context: Context, color: Int, ladoDp: Int): Drawable {
+    val density = context.resources.displayMetrics.density
+    val lado = (ladoDp * density).toInt()
+    val bitmap = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.scale(lado / 24f, lado / 24f)
+    // Cuadrícula de 24 x 24: ruedas, cuadro, manubrio y sillín
+    val bici = Path().apply {
+        addCircle(6f, 15f, 4f, Path.Direction.CW)
+        addCircle(18f, 15f, 4f, Path.Direction.CW)
+        moveTo(6f, 15f); lineTo(11f, 15f); lineTo(15.5f, 9.5f); lineTo(9.6f, 9.5f); close()
+        moveTo(11f, 15f); lineTo(9f, 8f)
+        moveTo(15.5f, 9.5f); lineTo(18f, 15f)
+        moveTo(15.5f, 9.5f); lineTo(14.6f, 6.6f)
+        moveTo(13.4f, 6.6f); lineTo(16.6f, 6.6f)
+        moveTo(7.6f, 8f); lineTo(10.6f, 8f)
+    }
+    val trazo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    canvas.drawPath(bici, trazo.apply {
+        this.color = android.graphics.Color.WHITE
+        strokeWidth = 4.4f
+        setShadowLayer(1.2f, 0f, 0.4f, 0x66000000)
+    })
+    canvas.drawPath(bici, Paint(trazo).apply {
+        this.color = color
+        strokeWidth = 2.2f
+        clearShadowLayer()
+    })
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+/**
+ * Insignia redonda con borde (sin pin) para los lugares que deben resaltar entre los edificios:
+ * las porterías y la División de Registro.
+ */
+private fun crearInsignia(context: Context, color: Int, emoji: String, ladoDp: Int, borde: Int = android.graphics.Color.WHITE): Drawable {
+    val density = context.resources.displayMetrics.density
+    val lado = (ladoDp * density).toInt()
+    val bitmap = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val centro = lado / 2f
+    val grosor = 3f * density
+    val radio = centro - grosor - density
+    canvas.drawCircle(centro, centro, radio + grosor / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = borde
+        setShadowLayer(2f * density, 0f, 1f * density, 0x66000000)
+    })
+    canvas.drawCircle(centro, centro, radio - grosor / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    val texto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = radio * 1.05f
+        textAlign = Paint.Align.CENTER
+    }
+    canvas.drawText(emoji, centro, centro - (texto.descent() + texto.ascent()) / 2, texto)
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+/** La División de Registro: una dependencia que debe destacar en el mapa. */
+private const val ID_REGISTRO = "registro"
 
 private fun actualizarMarcadores(
     mapView: MapView,
@@ -617,9 +984,14 @@ private fun actualizarMarcadores(
 
         val estado = state.obtenerEstadoReto(punto)
         val categoria = punto.categoria
+        // Los lugares de la categoría elegida se resaltan: pin grande y sin agrupar
+        val resaltado = state.filtroCategoria != null && punto.categoria == state.filtroCategoria
+        val porteria = Porterias.dePunto(punto.id)
+        // Los íconos sin pin (insignias y siluetas) se anclan por el centro
+        var centrado = false
         val icono = when {
-            seleccionado -> pin("sel_${categoria.name}") {
-                crearPin(context, android.graphics.Color.rgb(211, 47, 47), categoria.emoji, grande = true)
+            seleccionado -> pin("sel_${categoria.name}_${emojiDe(punto)}") {
+                crearPin(context, android.graphics.Color.rgb(211, 47, 47), emojiDe(punto), grande = true)
             }
             esObjetivo -> pin("objetivo") { crearPin(context, android.graphics.Color.rgb(212, 160, 23), "⭐", grande = true) }
             estado == EstadoEdificioReto.YA_COMPLETADO -> pin("completado") {
@@ -632,13 +1004,29 @@ private fun actualizarMarcadores(
             punto.tieneRetoDisponible && punto.capituloHistoria == null -> pin("reto_lugar") {
                 crearPin(context, android.graphics.Color.rgb(123, 31, 162), "❓", grande = false)
             }
-            else -> pin(categoria.name) { crearPin(context, categoria.colorArgb, categoria.emoji, grande = false) }
+            punto.id == ID_REGISTRO -> {
+                centrado = true
+                pin("registro") { crearInsignia(context, android.graphics.Color.rgb(40, 53, 147), "📋", 46, borde = NachoYellow.toArgb()) }
+            }
+            porteria != null -> {
+                centrado = true
+                val color = if (porteria.vehiculos.permite) Azul.toArgb() else categoria.colorArgb
+                pin("porteria_${porteria.emoji}_$resaltado") { crearInsignia(context, color, porteria.emoji, if (resaltado) 40 else 34) }
+            }
+            Bicirrun.esEstacion(punto.id) -> {
+                centrado = true
+                pin("bicirrun_$resaltado") { crearIconoBicicleta(context, categoria.colorArgb, if (resaltado) 40 else 34) }
+            }
+            else -> {
+                val emoji = emojiDe(punto)
+                pin("${categoria.name}_${emoji}_$resaltado") { crearPin(context, categoria.colorArgb, emoji, grande = resaltado) }
+            }
         }
 
         val marker = Marker(mapView).apply {
             position = GeoPoint(punto.latitud, punto.longitud)
             this.icon = icono
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            setAnchor(Marker.ANCHOR_CENTER, if (centrado) Marker.ANCHOR_CENTER else Marker.ANCHOR_BOTTOM)
             title = punto.nombre
             setInfoWindow(null)
             setOnMarkerClickListener { _, _ ->
@@ -646,13 +1034,15 @@ private fun actualizarMarcadores(
                 true
             }
         }
-        // El seleccionado y el objetivo nunca se agrupan, para que siempre se vean
-        if (seleccionado || esObjetivo) cache.sueltos.add(marker) else clusterer.add(marker)
+        // El seleccionado, el objetivo, Registro y los de la categoría elegida nunca se agrupan,
+        // para que siempre se vean
+        if (seleccionado || esObjetivo || resaltado || punto.id == ID_REGISTRO) cache.sueltos.add(marker) else clusterer.add(marker)
     }
 
     mapView.overlays.add(clusterer)
     mapView.overlays.addAll(cache.sueltos)
     cache.clusterer = clusterer
+    subirBus(mapView, cache)
     mapView.invalidate()
 }
 
@@ -1013,7 +1403,7 @@ private fun FichaLugar(
                     .background(Color(categoria.colorArgb).copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(categoria.emoji, fontSize = 22.sp)
+                Text(emojiDe(punto), fontSize = 22.sp)
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1051,6 +1441,16 @@ private fun FichaLugar(
         if (punto.descripcion.isNotBlank()) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(punto.descripcion, style = MaterialTheme.typography.bodyMedium, color = Color.DarkGray)
+        }
+
+        if (Bicirrun.esEstacion(punto.id)) {
+            Spacer(modifier = Modifier.height(10.dp))
+            InfoBicirrun()
+        }
+
+        Porterias.dePunto(punto.id)?.let { porteria ->
+            Spacer(modifier = Modifier.height(10.dp))
+            InfoPorteria(porteria)
         }
 
         // Estado del capítulo de la historia (o del reto de lugar) en este lugar
@@ -1138,6 +1538,119 @@ private fun FichaLugar(
             )
         }
     }
+}
+
+/** Ícono de un lugar: el de su categoría, salvo en las porterías (🚶 peatonal o 🚗 vehicular). */
+private fun emojiDe(punto: PointOfInterest): String =
+    if (punto.id == ID_REGISTRO) "📋" else Porterias.dePunto(punto.id)?.emoji ?: punto.categoria.emoji
+
+/** Etiqueta de color, como «🚶 Peatonal» o «🎫 Vehículos sin registrar». */
+@Composable
+private fun Distintivo(texto: String, color: Color) {
+    Text(
+        texto,
+        color = color,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    )
+}
+
+/** Bloques de información con título (horario, requisitos, reglas...). */
+@Composable
+private fun ListaSecciones(secciones: List<SeccionInfo>, fuente: String, color: Color) {
+    // Con desplazamiento propio, para que la ficha no tape todo el mapa en pantallas pequeñas
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 230.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(color.copy(alpha = 0.08f))
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        secciones.forEach { seccion ->
+            Column {
+                Text("${seccion.emoji} ${seccion.titulo}", color = color, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                seccion.lineas.forEach { linea ->
+                    Text("• $linea", color = Tinta, fontSize = 13.sp, lineHeight = 17.sp)
+                }
+            }
+        }
+        Text(fuente, color = Color.Gray, fontSize = 11.sp, lineHeight = 14.sp)
+    }
+}
+
+/** Qué pueden hacer peatones, bicicletas y vehículos en una portería, y las reglas de ingreso. */
+@Composable
+private fun InfoPorteria(porteria: Porteria) {
+    val colorMovilidad = Color(CategoriaLugar.MOVILIDAD.colorArgb)
+    val ambar = Color(0xFF8D6E00)
+    if (porteria.porConfirmar) {
+        Distintivo("⚠️ Datos por confirmar en el campus", ambar)
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+    // Solo lo que pasa por esta portería (lo que no pasa no se menciona)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when (porteria.peatonal) {
+            true -> Distintivo("🚶 Peatones: entrada y salida", NachoGreenDark)
+            false -> Unit
+            null -> Distintivo("🚶 Paso peatonal por confirmar", ambar)
+        }
+        if (porteria.bicicletas.permite) Distintivo("🚲 ${porteria.bicicletas.texto("bicicletas")}", colorMovilidad)
+        if (porteria.vehiculos.permite) Distintivo("🚗 ${porteria.vehiculos.texto("vehículos")}", Azul)
+        if (porteria.sinRegistro) Distintivo("🎫 Admite vehículos sin registrar", ambar)
+    }
+    porteria.nota?.let {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.DarkGray)
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    ListaSecciones(Porterias.reglasPara(porteria), Porterias.fuentePara(porteria), colorMovilidad)
+}
+
+/** Horario, requisitos y contacto de Bicirrun, en la ficha de cada estación. */
+@Composable
+private fun InfoBicirrun() {
+    val context = LocalContext.current
+    val colorMovilidad = Color(CategoriaLugar.MOVILIDAD.colorArgb)
+    // El horario es el del campus, aunque el teléfono tenga otra zona horaria
+    val ahora = remember { java.time.ZonedDateTime.now(java.time.ZoneId.of("America/Bogota")) }
+    val abierto = Bicirrun.abierto(ahora.dayOfWeek, ahora.toLocalTime())
+
+    Text(
+        (if (abierto) "🟢 " else "⚪ ") + Bicirrun.estado(ahora.dayOfWeek, ahora.toLocalTime()),
+        color = if (abierto) NachoGreenDark else Color.DarkGray,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (abierto) NachoGreen.copy(alpha = 0.12f) else Color(0xFFEEEEEE))
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    ListaSecciones(Bicirrun.secciones, Bicirrun.FUENTE, colorMovilidad)
+    Text(
+        "🌐 Registrarse en Bicirrun",
+        color = colorMovilidad,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Bicirrun.PAGINA)))
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "Entra a ${Bicirrun.PAGINA}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .padding(6.dp)
+    )
 }
 
 @Composable

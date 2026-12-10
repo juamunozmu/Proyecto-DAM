@@ -11,7 +11,7 @@ internal enum class TipoTramite(val emoji: String, val nombre: String, val bande
 }
 
 /**
- * Cada papel a su bandeja (capítulo 14): los trámites del Edificio Uriel Gutiérrez llegan uno a
+ * Cada papel a su bandeja (capítulo 14): los trámites de la División de Registro llegan uno a
  * uno y hay que dejarlos en su bandeja antes de que el Sello Pendiente les estampe
  * «PENDIENTE». Cada papel da un poco menos de tiempo que el anterior. Equivocarse de bandeja o
  * dejar que se acabe el tiempo cuenta como error.

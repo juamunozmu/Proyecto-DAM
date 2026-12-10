@@ -176,8 +176,8 @@ object CatalogoItems {
             emojiIcono = "🧶",
             puntoOrigenId = "edif_103",
             nombreLugarOrigen = "Centro Polideportivo",
-            desbloqueaPuntoId = "edif_861",
-            nombrePuntoDesbloqueado = "Edificio Uriel Gutiérrez",
+            desbloqueaPuntoId = "registro",
+            nombrePuntoDesbloqueado = "División de Registro",
             requisitoTexto = "Gánale al Enredo la carrera de relevos en el Centro Polideportivo"
         ),
         // ---------- Acto IV: los folios del Expediente de la Memoria ----------
@@ -187,11 +187,11 @@ object CatalogoItems {
             descripcion = "La primera hoja del Expediente de la Memoria, con su sello de lacre. Al final tiene una casilla en blanco: «Firma de quien guarda la memoria». Lleva al Archivo Central e Histórico.",
             categoria = CategoriaItem.OBJETO,
             emojiIcono = "📄",
-            puntoOrigenId = "edif_861",
-            nombreLugarOrigen = "Edificio Uriel Gutiérrez",
+            puntoOrigenId = "registro",
+            nombreLugarOrigen = "División de Registro",
             desbloqueaPuntoId = "edif_500B",
             nombrePuntoDesbloqueado = "Archivo Central e Histórico",
-            requisitoTexto = "Pon cada trámite en su bandeja en el Edificio Uriel Gutiérrez"
+            requisitoTexto = "Pon cada trámite en su bandeja en la División de Registro"
         ),
         ItemInventario(
             id = "folio_archivo",
@@ -378,9 +378,9 @@ object CatalogoItems {
             descripcion = "Para quienes despachan un trámite tras otro sin dejar nada pendiente.",
             categoria = CategoriaItem.INSIGNIA,
             emojiIcono = "🗂️",
-            puntoOrigenId = "edif_861",
-            nombreLugarOrigen = "Edificio Uriel Gutiérrez",
-            requisitoTexto = "Supera el reto del Edificio Uriel Gutiérrez"
+            puntoOrigenId = "registro",
+            nombreLugarOrigen = "División de Registro",
+            requisitoTexto = "Supera el reto de la División de Registro"
         ),
         ItemInventario(
             id = "insignia_archivo",
@@ -561,9 +561,9 @@ object CatalogoItems {
             descripcion = "Un sello de oficina con mango de madera, de los que se usaban para marcar cada trámite como recibido, aprobado o pendiente.",
             categoria = CategoriaItem.COLECCIONABLE,
             emojiIcono = "🔴",
-            puntoOrigenId = "edif_861",
-            nombreLugarOrigen = "Edificio Uriel Gutiérrez",
-            requisitoTexto = "Coleccionable encontrado en el Edificio Uriel Gutiérrez"
+            puntoOrigenId = "registro",
+            nombreLugarOrigen = "División de Registro",
+            requisitoTexto = "Coleccionable encontrado en la División de Registro"
         ),
         ItemInventario(
             id = "col_pluma",
